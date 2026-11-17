@@ -1,0 +1,46 @@
+import 'dart:typed_data';
+
+import 'package:just_audio/just_audio.dart';
+
+import '../entities/track.dart';
+
+abstract class AudioRepository {
+  Future<void> play();
+  Future<void> pause();
+  Future<void> stop();
+  Future<void> seek(Duration position);
+  Future<void> setVolume(double volume);
+
+  Future<void> playTrack(Track track);
+
+  Future<void> loadPlaylist(List<Track> tracks);
+
+  Future<void> setShuffleMode(bool enabled);
+  Future<void> setLoopMode(LoopMode mode);
+
+  Future<void> seekToNext();
+  Future<void> seekToPrevious();
+
+  Future<List<Track>> scanLocalMusic();
+  Future<List<AlbumInfo>> scanAlbums();
+  Future<List<ArtistInfo>> scanArtists();
+  Future<Uint8List?> getArtwork(int id);
+  Future<void> cacheArtwork(List<Track> tracks);
+
+  Future<void> dispose();
+
+  Stream<Duration> get positionStream;
+  Stream<Duration?> get durationStream;
+  Stream<PlayerState> get playerStateStream;
+  Stream<int?> get currentIndexStream;
+  Stream<bool> get shuffleModeEnabledStream;
+  Stream<LoopMode> get loopModeStream;
+
+  bool get isShuffleEnabled;
+  LoopMode get loopMode;
+
+  /// The track that is playing right now, resolved by its media id.
+  Track? get currentTrack;
+
+  AudioPlayer? get audioPlayer;
+}

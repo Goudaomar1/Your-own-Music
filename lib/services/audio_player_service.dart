@@ -1,0 +1,171 @@
+import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
+
+import '../core/errors/audio_exceptions.dart';
+import '../core/utils/artwork_cache.dart';
+import '../domain/entities/track.dart';
+
+class AudioPlayerService {
+  final AudioPlayer _player;
+  List<Track> _currentQueue = [];
+
+  AudioPlayerService({AudioPlayer? player}) : _player = player ?? AudioPlayer();
+
+  AudioPlayer get player => _player;
+
+  Stream<Duration> get positionStream => _player.positionStream;
+  Stream<Duration?> get durationStream => _player.durationStream;
+  Stream<PlayerState> get playerStateStream => _player.playerStateStream;
+  Stream<int?> get currentIndexStream => _player.currentIndexStream;
+  Stream<bool> get shuffleModeEnabledStream => _player.shuffleModeEnabledStream;
+  Stream<LoopMode> get loopModeStream => _player.loopModeStream;
+
+  Uri? _artUriFor(Track track) => ArtworkCache.fileFor(track.artworkId)?.uri;
+
+  AudioSource _sourceFor(Track track) {
+    final path = track.path ?? '';
+    return AudioSource.uri(
+      Uri.file(path),
+      tag: MediaItem(
+        id: track.id ?? path,
+        title: track.title ?? 'Unknown Title',
+        artist: track.artist ?? 'Unknown Artist',
+        album: track.album,
+        duration: track.duration,
+        artUri: _artUriFor(track),
+      ),
+    );
+  }
+
+  /// The track that is playing right now, resolved by its media id.
+  ///
+  /// The player index is always a position in the original sequence, even
+  /// when shuffle is on, so it maps straight onto [sequence].
+  Track? get currentTrack {
+    final source = _player.audioSource;
+    final index = _player.currentIndex;
+    if (source is! ConcatenatingAudioSource || index == null) return null;
+
+    final sequence = source.sequence;
+    if (index < 0 || index >= sequence.length) return null;
+
+    final tag = sequence[index].tag;
+    final id = tag is MediaItem ? tag.id : null;
+    if (id == null) return null;
+    for (final track in _currentQueue) {
+      if (_keyOf(track) == id) return track;
+    }
+    return null;
+  }
+
+  /// The identity of a track: its media store id, or its path when it has none.
+  static String? _keyOf(Track track) {
+    final id = track.id;
+    if (id != null && id.isNotEmpty) return id;
+    final path = track.path;
+    if (path == null || path.isEmpty) return null;
+    return path;
+  }
+
+  /// Where [track] sits in the player's current playback order.
+  ///
+  /// The queue and the audio source share one order, and the player indexes
+  /// that order directly, so the queue position is the index to seek to.
+  int? _playbackPositionOf(Track track) {
+    final key = _keyOf(track);
+    if (key == null) return null;
+
+    for (var i = 0; i < _currentQueue.length; i++) {
+      if (_keyOf(_currentQueue[i]) == key) return i;
+    }
+    return null;
+  }
+
+  Future<void> playTrack(Track track) async {
+    try {
+      final path = track.path;
+      if (path == null || path.isEmpty) {
+        throw AudioPlaybackException('Track path is empty');
+      }
+
+      if (_player.audioSource is ConcatenatingAudioSource) {
+        final position = _playbackPositionOf(track);
+        if (position != null) {
+          await _player.seek(Duration.zero, index: position);
+          await _player.play();
+          return;
+        }
+      }
+
+      await _player.setAudioSource(_sourceFor(track));
+      await _player.play();
+    } catch (e) {
+      throw AudioPlaybackException('Failed to play track: ${e.toString()}');
+    }
+  }
+
+  Future<void> loadPlaylist(List<Track> tracks) async {
+    final seen = <String>{};
+    final deduped = <Track>[];
+    final audioSources = <AudioSource>[];
+    for (final track in tracks) {
+      final path = track.path;
+      if (path == null || path.isEmpty) continue;
+      final key = path.toLowerCase();
+      if (seen.contains(key)) continue;
+      seen.add(key);
+      deduped.add(track);
+      audioSources.add(_sourceFor(track));
+    }
+    _currentQueue = deduped;
+
+    if (audioSources.isNotEmpty) {
+      await _player
+          .setAudioSource(ConcatenatingAudioSource(children: audioSources));
+    }
+  }
+
+  Future<void> setShuffleMode(bool enabled) async {
+    await _player.setShuffleModeEnabled(enabled);
+    if (enabled) {
+      await _player.shuffle();
+    }
+  }
+
+  Future<void> seekToNext() async {
+    if (_player.hasNext) {
+      await _player.seekToNext();
+    } else if (_currentQueue.isNotEmpty) {
+      await _player.seek(Duration.zero, index: 0);
+    }
+  }
+
+  Future<void> seekToPrevious() async {
+    if (_player.hasPrevious) {
+      await _player.seekToPrevious();
+    } else if (_currentQueue.isNotEmpty) {
+      await _player.seek(Duration.zero, index: 0);
+    }
+  }
+
+  Future<void> setLoopMode(LoopMode mode) => _player.setLoopMode(mode);
+
+  Future<void> play() => _player.play();
+  Future<void> pause() => _player.pause();
+  Future<void> stop() => _player.stop();
+  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
+
+  Future<void> dispose() async {
+    await _player.dispose();
+  }
+
+  int? get currentIndex => _player.currentIndex;
+  PlayerState? get playerState => _player.playerState;
+  Duration? get duration => _player.duration;
+  Duration get position => _player.position;
+  bool get isPlaying => _player.playing;
+  double get volume => _player.volume;
+  bool get shuffleModeEnabled => _player.shuffleModeEnabled;
+  LoopMode get loopMode => _player.loopMode;
+}
