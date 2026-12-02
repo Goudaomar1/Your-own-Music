@@ -36,6 +36,10 @@ class AudioRepositoryImpl implements AudioRepository {
   Future<void> playTrack(Track track) => audioPlayerService.playTrack(track);
 
   @override
+  Future<void> prepareTrack(Track track, Duration position) =>
+      audioPlayerService.prepareTrack(track, position);
+
+  @override
   Future<void> loadPlaylist(List<Track> tracks) =>
       audioPlayerService.loadPlaylist(tracks);
 

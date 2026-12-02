@@ -132,7 +132,7 @@ class LocalAudioDataSourceImpl implements LocalAudioDataSource {
     final dir = ArtworkCache.directory;
     if (dir == null) return;
 
-    var written = false;
+    var count = 0;
     for (final track in tracks) {
       final id = track.artworkId;
       if (id == null || ArtworkCache.has(id)) continue;
@@ -148,15 +148,18 @@ class LocalAudioDataSourceImpl implements LocalAudioDataSource {
         if (bytes != null && bytes.isNotEmpty) {
           await file.writeAsBytes(bytes, flush: true);
           ArtworkCache.markCached(id);
-          written = true;
+          count++;
+          if (count % 5 == 0) {
+            ArtworkCache.notifyChanged();
+            await Future<void>.delayed(Duration.zero);
+          }
         }
       } catch (_) {
         continue;
       }
     }
 
-    if (written) {
-      // Let the artwork widgets know they can rebuild.
+    if (count > 0) {
       ArtworkCache.notifyChanged();
     }
   }

@@ -55,6 +55,13 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
   List<AlbumInfo> get albums => List.unmodifiable(_albums);
   List<ArtistInfo> get artists => List.unmodifiable(_artists);
 
+  /// The track playback is on right now, independent of the current state.
+  ///
+  /// `Loading` and `Ready` carry no track, but the player keeps its track
+  /// during a rescan. Views read it from here so they do not blank out while
+  /// a refresh is in flight.
+  Track? get currentTrack => _currentTrack;
+
   /// The identity of a track: its media store id, or its path when it has none.
   static String? _keyOf(Track track) {
     final id = track.id;
@@ -137,6 +144,14 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
 
   Future<void> _onInitializeApp(
       InitializeAppEvent event, Emitter<AudioPlayerState> emit) async {
+    // A rescan must not stop playback, forget the current track, or reset
+    // shuffle/repeat. Capture what the player is doing before the loading
+    // state replaces the current one.
+    final wasPlaying = state is AudioPlayerPlaying ||
+        (repository.audioPlayer?.playing ?? false);
+    final previousTrack = _currentTrack ?? repository.currentTrack;
+    final previousQueue = List<Track>.from(_queue);
+
     emit(const AudioPlayerLoading());
     try {
       final tracks = await repository.scanLocalMusic();
@@ -149,9 +164,17 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
 
       _allTracks = _dedupTracks(tracks);
       _library = _applyShortTrackFilter(_allTracks);
-      _queue = List.of(_library);
-      _currentTrack = null;
-      _queueLoadedIntoService = false;
+
+      if (previousTrack != null) {
+        // Playback owns its queue. Keep the one already loaded in the player;
+        // the library is only what the user browses.
+        _currentTrack = previousTrack;
+        _queue = previousQueue;
+      } else {
+        _currentTrack = null;
+        _queue = List.of(_library);
+        _queueLoadedIntoService = false;
+      }
 
       _ensurePlayerStateSubscription();
 
@@ -166,7 +189,25 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
         ));
       }
 
-      // Restore last playing state
+      if (previousTrack != null) {
+        // The player is still alive: show the mini player again with the same
+        // track, shuffle and repeat settings.
+        emit(wasPlaying
+            ? AudioPlayerPlaying(
+                currentTrack: previousTrack,
+                isShuffleEnabled: repository.isShuffleEnabled,
+                loopMode: repository.loopMode,
+              )
+            : AudioPlayerPaused(
+                currentTrack: previousTrack,
+                isShuffleEnabled: repository.isShuffleEnabled,
+                loopMode: repository.loopMode,
+              ));
+        unawaited(repository.cacheArtwork(_allTracks));
+        return;
+      }
+
+      // Restore the last track on a fresh start, without starting playback.
       final savedTrackId = settings.state.lastTrackId;
       final savedPositionMs = settings.state.lastPositionMs;
       if (savedTrackId != null && _library.isNotEmpty) {
@@ -177,8 +218,10 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
           try {
             await _loadQueueIntoService();
             _ensurePlayerStateSubscription();
-            await repository.playTrack(track);
-            await repository.seek(Duration(milliseconds: savedPositionMs));
+            await repository.prepareTrack(
+              track,
+              Duration(milliseconds: savedPositionMs),
+            );
             emit(AudioPlayerPaused(currentTrack: track));
           } catch (e) {
             debugPrint('[AudioPlayerBloc] Restore error: $e');
@@ -211,25 +254,20 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
         await repository.setShuffleMode(true);
       }
 
-      emit(AudioPlayerPlaying(
-        currentTrack: start,
-        isShuffleEnabled: repository.isShuffleEnabled,
-        loopMode: repository.loopMode,
-      ));
-
       await repository.playTrack(start);
 
       // Shuffle may have moved the track to another slot; the track the
-      // player reports is the one that is really playing.
+      // player reports is the one that is really playing. Only flip the UI
+      // once the platform call succeeded, so a failure cannot look like
+      // playback.
       final actual = repository.currentTrack;
-      if (actual != null && !_sameTrack(actual, start)) {
-        _currentTrack = actual;
-        emit(AudioPlayerPlaying(
-          currentTrack: actual,
-          isShuffleEnabled: repository.isShuffleEnabled,
-          loopMode: repository.loopMode,
-        ));
-      }
+      final now = actual != null && !_sameTrack(actual, start) ? actual : start;
+      _currentTrack = now;
+      emit(AudioPlayerPlaying(
+        currentTrack: now,
+        isShuffleEnabled: repository.isShuffleEnabled,
+        loopMode: repository.loopMode,
+      ));
     } catch (e) {
       debugPrint('[AudioPlayerBloc] PlayList error: $e');
       emit(AudioPlayerError(e.toString()));
@@ -271,8 +309,16 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
   Future<void> _loadQueueIntoService() async {
     if (_queueLoadedIntoService) return;
     if (_queue.isEmpty) return;
+    // A new audio source starts unshuffled even when the player's shuffle mode
+    // is still on. Keep the user's shuffle and repeat choices.
+    final shuffle = repository.isShuffleEnabled;
+    final loop = repository.loopMode;
     await repository.loadPlaylist(_queue);
     _queueLoadedIntoService = true;
+    await repository.setLoopMode(loop);
+    if (shuffle) {
+      await repository.setShuffleMode(true);
+    }
   }
 
   Future<void> _onPlayTrack(
@@ -306,12 +352,23 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
 
     if (isCurrentlyPausedSame) {
       _currentTrack = track;
-      emit(AudioPlayerPlaying(
-        currentTrack: track,
-        isShuffleEnabled: repository.isShuffleEnabled,
-        loopMode: repository.loopMode,
-      ));
-      await repository.play();
+      try {
+        // If the queue had finished, restart the track instead of resuming
+        // from a completed state.
+        final processing = repository.audioPlayer?.processingState;
+        if (processing == ProcessingState.completed) {
+          await repository.seek(Duration.zero);
+        }
+        await repository.play();
+        emit(AudioPlayerPlaying(
+          currentTrack: track,
+          isShuffleEnabled: repository.isShuffleEnabled,
+          loopMode: repository.loopMode,
+        ));
+      } catch (e) {
+        debugPrint('[AudioPlayerBloc] Resume error: $e');
+        emit(AudioPlayerError(e.toString()));
+      }
       return;
     }
 
@@ -321,14 +378,14 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
       await _loadQueueIntoService();
       _ensurePlayerStateSubscription();
 
-      // The icon flips before the platform answers, so it never lags the tap.
+      await repository.playTrack(track);
+      // Only show "playing" after the platform accepted the track, so a
+      // missing file cannot leave a fake playing state behind.
       emit(AudioPlayerPlaying(
         currentTrack: track,
         isShuffleEnabled: repository.isShuffleEnabled,
         loopMode: repository.loopMode,
       ));
-
-      await repository.playTrack(track);
       if (track.id != null) {
         settings.savePlaybackState(track.id!, 0);
       }
@@ -374,6 +431,10 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
     }
 
     try {
+      final processing = repository.audioPlayer?.processingState;
+      if (processing == ProcessingState.completed) {
+        await repository.seek(Duration.zero);
+      }
       await repository.play();
     } catch (e) {
       emit(AudioPlayerError(e.toString()));
@@ -508,8 +569,17 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
       final stopped = processing == ProcessingState.idle ||
           processing == ProcessingState.completed;
       if (stopped) {
-        if (track.id != null) {
-          settings.savePlaybackState(track.id!, 0);
+        if (processing == ProcessingState.completed) {
+          // The queue ended. Show the play button again instead of a pause
+          // button that does nothing.
+          if (track.id != null) {
+            settings.savePlaybackState(track.id!, 0);
+          }
+          emit(AudioPlayerPaused(
+            currentTrack: track,
+            isShuffleEnabled: isShuffle,
+            loopMode: loop,
+          ));
         }
         return;
       }

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:audio_player_simple/domain/entities/track.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_bloc.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_event.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_state.dart';
@@ -5,6 +8,7 @@ import 'package:audio_player_simple/presentation/widgets/mini_player_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/test_helpers.dart';
 
@@ -60,5 +64,35 @@ void main() {
     await tester.tap(find.text('Zebra'));
     await pumpModal(tester);
     expect(find.text('Zebra'), findsWidgets);
+  });
+
+  testWidgets('stays visible while a rescan is in flight', (tester) async {
+    final env = await initBloc(tracks: [makeTrack(title: 'Zebra')]);
+    await tester.pumpWidget(wrap(env.bloc, const MiniPlayerBar()));
+    await startPlaying(env, tester);
+
+    // Pause first so the rescan takes the "keep the paused track" path.
+    env.bloc.add(const PauseTrackEvent());
+    await env.bloc.stream.firstWhere((s) => s is AudioPlayerPaused);
+    await tester.pump();
+
+    // Hold the scan open so the bar can be observed during Loading.
+    final scan = Completer<List<Track>>();
+    when(() => env.repository.scanLocalMusic()).thenAnswer((_) => scan.future);
+    when(() => env.repository.scanAlbums()).thenAnswer((_) async => []);
+    when(() => env.repository.scanArtists()).thenAnswer((_) async => []);
+
+    final loaded = env.bloc.stream.firstWhere((s) => s is AudioPlayerPaused);
+    env.bloc.add(const InitializeAppEvent());
+    await tester.pump();
+    await tester.pump();
+
+    expect(env.bloc.state, isA<AudioPlayerLoading>());
+    expect(find.text('Zebra'), findsOneWidget);
+
+    scan.complete([makeTrack(title: 'Zebra')]);
+    await loaded;
+    await settle(tester);
+    expect(find.text('Zebra'), findsOneWidget);
   });
 }

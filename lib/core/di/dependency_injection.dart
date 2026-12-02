@@ -1,3 +1,4 @@
+import 'package:audio_session/audio_session.dart';
 import 'package:get_it/get_it.dart';
 
 import '../../data/datasources/local_audio_datasource.dart';
@@ -10,9 +11,9 @@ import '../../services/audio_player_service.dart';
 
 final getIt = GetIt.instance;
 
-Future<void> configureDependencies() async {
+Future<void> configureDependencies({AudioSession? audioSession}) async {
   getIt.registerLazySingleton<AudioPlayerService>(
-    () => AudioPlayerService(),
+    () => AudioPlayerService(session: audioSession),
   );
 
   getIt.registerLazySingleton<LocalAudioDataSource>(

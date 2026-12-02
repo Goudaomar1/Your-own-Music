@@ -71,7 +71,33 @@ void main() {
     await tester.drag(find.byType(Slider), const Offset(120, 0));
     await settle(tester);
 
-    verify(() => env.repository.seek(any())).called(greaterThanOrEqualTo(1));
+    // One drag, one platform seek (not one per pixel).
+    verify(() => env.repository.seek(any())).called(1);
+  });
+
+  testWidgets('shows the dragged position until the drag ends',
+      (tester) async {
+    final env = await initBloc(tracks: [makeTrack()]);
+    when(() => env.repository.durationStream)
+        .thenAnswer((_) => Stream.value(const Duration(minutes: 3)));
+    when(() => env.repository.positionStream)
+        .thenAnswer((_) => Stream.value(Duration.zero));
+    await openSheet(env, tester);
+    await tester.pump();
+
+    final gesture =
+        await tester.startGesture(tester.getCenter(find.byType(Slider)));
+    await tester.pump();
+    await gesture.moveBy(const Offset(80, 0));
+    await tester.pump();
+
+    // The drag value is rendered locally before the platform seek happens.
+    expect(find.text('3:00'), findsOneWidget);
+    expect(find.text('0:00'), findsNothing);
+
+    await gesture.up();
+    await settle(tester);
+    verify(() => env.repository.seek(any())).called(1);
   });
 
   testWidgets('the shuffle button turns shuffle on', (tester) async {

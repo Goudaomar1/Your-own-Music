@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:audio_session/audio_session.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
@@ -7,9 +10,32 @@ import '../domain/entities/track.dart';
 
 class AudioPlayerService {
   final AudioPlayer _player;
+  final AudioSession? _session;
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
   List<Track> _currentQueue = [];
 
-  AudioPlayerService({AudioPlayer? player}) : _player = player ?? AudioPlayer();
+  AudioPlayerService({AudioPlayer? player, AudioSession? session})
+      : _player = player ?? AudioPlayer(),
+        _session = session {
+    _watchInterruptions();
+  }
+
+  /// Pauses playback when a phone call or another app takes audio focus.
+  ///
+  /// just_audio handles interruptions too, but it may duck (lower the volume)
+  /// instead of pausing depending on the device. Pausing explicitly matches
+  /// what users expect from a music player.
+  void _watchInterruptions() {
+    final session = _session;
+    if (session == null) return;
+    _interruptionSub = session.interruptionEventStream.listen((event) {
+      // A duck (e.g. navigation voice) is allowed to keep playing quietly.
+      // Calls and other takeovers are reported as pause/unknown.
+      if (event.begin && event.type != AudioInterruptionType.duck) {
+        unawaited(_player.pause());
+      }
+    });
+  }
 
   AudioPlayer get player => _player;
 
@@ -104,6 +130,16 @@ class AudioPlayerService {
     }
   }
 
+  /// Loads [track] at [position] without starting playback.
+  ///
+  /// Used to restore the last track on launch: the queue is already loaded,
+  /// so we only need to move the player to the right item and position.
+  Future<void> prepareTrack(Track track, Duration position) async {
+    final index = _playbackPositionOf(track);
+    if (index == null) return;
+    await _player.seek(position, index: index);
+  }
+
   Future<void> loadPlaylist(List<Track> tracks) async {
     final seen = <String>{};
     final deduped = <Track>[];
@@ -157,6 +193,7 @@ class AudioPlayerService {
   Future<void> setVolume(double volume) => _player.setVolume(volume);
 
   Future<void> dispose() async {
+    await _interruptionSub?.cancel();
     await _player.dispose();
   }
 

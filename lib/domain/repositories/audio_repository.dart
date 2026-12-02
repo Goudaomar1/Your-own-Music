@@ -13,6 +13,9 @@ abstract class AudioRepository {
 
   Future<void> playTrack(Track track);
 
+  /// Loads [track] at [position] without starting playback.
+  Future<void> prepareTrack(Track track, Duration position);
+
   Future<void> loadPlaylist(List<Track> tracks);
 
   Future<void> setShuffleMode(bool enabled);

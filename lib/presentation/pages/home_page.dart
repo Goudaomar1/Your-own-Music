@@ -47,6 +47,18 @@ class _HomePageState extends State<HomePage> {
       body: BlocConsumer<AudioPlayerBloc, AudioPlayerState>(
         listener: (context, state) {
           if (state is AudioPlayerReady) _tracks = state.availableTracks;
+          if (state is AudioPlayerError && _tracks.isNotEmpty) {
+            // The library is loaded, so the error view is not shown. Surface
+            // playback failures instead of leaving a silent/failed player.
+            final message = state.message;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(message)),
+                );
+              }
+            });
+          }
         },
         builder: (context, state) {
           // Keep showing content whenever we already have it, even while a
@@ -332,6 +344,7 @@ class _TracksView extends StatelessWidget {
           },
           child: ListView.builder(
             physics: const AlwaysScrollableScrollPhysics(),
+            itemExtent: 72.0,
             itemCount: sorted.length,
             itemBuilder: (context, index) {
               final t = sorted[index];

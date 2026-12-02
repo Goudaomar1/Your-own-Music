@@ -1,3 +1,4 @@
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -29,6 +30,23 @@ Future<void> initBackgroundAudio() => JustAudioBackground.init(
       artDownscaleHeight: 512,
     );
 
+/// Prepares the shared audio session so a phone call pauses playback instead
+/// of just lowering the volume.
+@visibleForTesting
+Future<AudioSession?> initAudioSession() async {
+  try {
+    final session = await AudioSession.instance;
+    await session.configure(
+      const AudioSessionConfiguration.music()
+          .copyWith(androidWillPauseWhenDucked: false),
+    );
+    return session;
+  } catch (e) {
+    debugPrint('[AudioPlayerApp] Audio session setup failed: $e');
+    return null;
+  }
+}
+
 Future<void> main({
   Future<void> Function()? boot,
   void Function(Widget)? run,
@@ -44,13 +62,19 @@ Future<void> bootstrap({
   Future<void> Function()? initBackground,
   Future<void> Function()? initDependencies,
   Future<void> Function()? ensureArtwork,
+  Future<AudioSession?> Function()? initSession,
 }) async {
   HydratedBloc.storage =
       await (storage ?? HydratedStorage.build(
         storageDirectory: await getApplicationDocumentsDirectory(),
       ));
   await (initBackground ?? initBackgroundAudio)();
-  await (initDependencies ?? configureDependencies)();
+  final audioSession = await (initSession ?? initAudioSession)();
+  if (initDependencies != null) {
+    await initDependencies();
+  } else {
+    await configureDependencies(audioSession: audioSession);
+  }
   await (ensureArtwork ?? ArtworkCache.ensure)();
 }
 
