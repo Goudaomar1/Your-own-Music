@@ -51,12 +51,13 @@ void main() {
       expect(cubit.state.lastPositionMs, 1500);
     });
 
-    test('clears the playback position', () {
+    test('clears the playback position and track', () {
       cubit.savePlaybackState('42', 1500);
 
       cubit.clearPlaybackState();
 
       expect(cubit.state.lastPositionMs, 0);
+      expect(cubit.state.lastTrackId, isNull);
     });
   });
 

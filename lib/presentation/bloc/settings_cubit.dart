@@ -71,7 +71,11 @@ class SettingsCubit extends HydratedCubit<AppSettings> {
   }
 
   void clearPlaybackState() {
-    emit(state.copyWith(
+    // Do not use copyWith: it cannot set lastTrackId back to null.
+    emit(AppSettings(
+      sort: state.sort,
+      themeMode: state.themeMode,
+      showShortTracks: state.showShortTracks,
       lastTrackId: null,
       lastPositionMs: 0,
     ));

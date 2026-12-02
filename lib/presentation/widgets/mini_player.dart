@@ -4,7 +4,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/entities/track.dart';
 import '../bloc/audio_player_bloc.dart';
 import '../bloc/audio_player_event.dart';
-import '../bloc/audio_player_state.dart';
 import 'artwork_backdrop.dart';
 import 'track_artwork.dart';
 
@@ -88,46 +87,36 @@ class MiniPlayer extends StatelessWidget {
                         onPressed: () =>
                             audioBloc.add(const SkipToPreviousEvent()),
                       ),
-                      BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
-                        buildWhen: (p, c) =>
-                            (p is AudioPlayerPlaying) !=
-                            (c is AudioPlayerPlaying),
-                        builder: (context, state) {
-                          final playing = state is AudioPlayerPlaying;
-                          final playBg =
-                              isLight ? Colors.white : scheme.primaryContainer;
-                          final playFg = isLight
-                              ? const Color(0xFF5B4BFF)
-                              : scheme.onPrimaryContainer;
-                          return Container(
-                            decoration: !isLight
-                                ? BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color: scheme.primary
-                                            .withValues(alpha: 0.30),
-                                        blurRadius: 14,
-                                        spreadRadius: 1,
-                                      ),
-                                    ],
-                                  )
-                                : null,
-                            child: IconButton.filledTonal(
-                              style: IconButton.styleFrom(
-                                backgroundColor: playBg,
-                                foregroundColor: playFg,
-                              ),
-                              icon: Icon(
-                                  playing ? Icons.pause : Icons.play_arrow),
-                              onPressed: () {
-                                audioBloc.add(playing
-                                    ? const PauseTrackEvent()
-                                    : const ResumeTrackEvent());
-                              },
-                            ),
-                          );
-                        },
+                      Container(
+                        decoration: !isLight
+                            ? BoxDecoration(
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: scheme.primary
+                                        .withValues(alpha: 0.30),
+                                    blurRadius: 14,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                              )
+                            : null,
+                        child: IconButton.filledTonal(
+                          style: IconButton.styleFrom(
+                            backgroundColor:
+                                isLight ? Colors.white : scheme.primaryContainer,
+                            foregroundColor: isLight
+                                ? const Color(0xFF5B4BFF)
+                                : scheme.onPrimaryContainer,
+                          ),
+                          icon: Icon(
+                              isPlaying ? Icons.pause : Icons.play_arrow),
+                          onPressed: () {
+                            audioBloc.add(isPlaying
+                                ? const PauseTrackEvent()
+                                : const ResumeTrackEvent());
+                          },
+                        ),
                       ),
                       IconButton(
                         icon: Icon(Icons.skip_next, color: contentColor),

@@ -133,6 +133,7 @@ void main() {
     var bg = false;
     var deps = false;
     var art = false;
+    var session = false;
 
     await app.bootstrap(
       storage: Future.value(storage),
@@ -145,11 +146,16 @@ void main() {
       ensureArtwork: () async {
         art = true;
       },
+      initSession: () async {
+        session = true;
+        return null;
+      },
     );
 
     expect(bg, isTrue);
     expect(deps, isTrue);
     expect(art, isTrue);
+    expect(session, isTrue);
     expect(HydratedBloc.storage, same(storage));
   });
 

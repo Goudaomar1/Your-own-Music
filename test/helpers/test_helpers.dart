@@ -7,6 +7,7 @@ import 'package:audio_player_simple/presentation/bloc/audio_player_state.dart';
 import 'package:audio_player_simple/presentation/bloc/playlist_bloc.dart';
 import 'package:audio_player_simple/presentation/bloc/settings_cubit.dart';
 import 'package:audio_player_simple/services/audio_player_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -26,6 +27,8 @@ class MockSettingsCubit extends Mock implements SettingsCubit {}
 class MockHydratedStorage extends Mock implements HydratedStorage {}
 
 class MockAudioPlayer extends Mock implements AudioPlayer {}
+
+class MockAudioSession extends Mock implements AudioSession {}
 
 class MockAudioPlayerBloc extends Mock implements AudioPlayerBloc {}
 
@@ -59,6 +62,7 @@ MockAudioRepository makeRepository({
   when(() => repository.loopMode).thenReturn(loopMode);
   when(() => repository.audioPlayer).thenReturn(null);
   when(() => repository.playTrack(any())).thenAnswer((_) async {});
+  when(() => repository.prepareTrack(any(), any())).thenAnswer((_) async {});
   when(() => repository.loadPlaylist(any())).thenAnswer((_) async {});
   when(() => repository.play()).thenAnswer((_) async {});
   when(() => repository.pause()).thenAnswer((_) async {});

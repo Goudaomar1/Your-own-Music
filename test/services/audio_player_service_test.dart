@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:audio_player_simple/services/audio_player_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -153,6 +156,81 @@ void main() {
       when(() => player.currentIndex).thenReturn(0);
 
       expect(service.currentTrack?.path, '/music/a.mp3');
+    });
+  });
+
+  group('prepareTrack', () {
+    test('seeks to the track and position without playing', () async {
+      final track = makeTrack(id: '1', path: '/music/a.mp3');
+      await service.loadPlaylist([track]);
+
+      await service.prepareTrack(track, const Duration(seconds: 5));
+
+      verify(() => player.seek(const Duration(seconds: 5), index: 0)).called(1);
+      verifyNever(() => player.play());
+    });
+
+    test('does nothing when the track is not in the queue', () async {
+      final queued = makeTrack(id: '1', path: '/music/a.mp3');
+      final other = makeTrack(id: '2', path: '/music/b.mp3');
+      await service.loadPlaylist([queued]);
+
+      await service.prepareTrack(other, Duration.zero);
+
+      verifyNever(() => player.seek(any(), index: any(named: 'index')));
+    });
+  });
+
+  group('interruptions', () {
+    test('pauses when an interruption begins', () async {
+      final session = MockAudioSession();
+      final controller = StreamController<AudioInterruptionEvent>.broadcast();
+      when(() => session.interruptionEventStream)
+          .thenAnswer((_) => controller.stream);
+      final service = AudioPlayerService(player: player, session: session);
+
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.pause));
+      await Future<void>.delayed(Duration.zero);
+
+      verify(() => player.pause()).called(1);
+
+      await controller.close();
+      await service.dispose();
+    });
+
+    test('does not pause when an interruption ends', () async {
+      final session = MockAudioSession();
+      final controller = StreamController<AudioInterruptionEvent>.broadcast();
+      when(() => session.interruptionEventStream)
+          .thenAnswer((_) => controller.stream);
+      final service = AudioPlayerService(player: player, session: session);
+
+      controller.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.pause));
+      await Future<void>.delayed(Duration.zero);
+
+      verifyNever(() => player.pause());
+
+      await controller.close();
+      await service.dispose();
+    });
+
+    test('does not pause for a duck', () async {
+      final session = MockAudioSession();
+      final controller = StreamController<AudioInterruptionEvent>.broadcast();
+      when(() => session.interruptionEventStream)
+          .thenAnswer((_) => controller.stream);
+      final service = AudioPlayerService(player: player, session: session);
+
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.duck));
+      await Future<void>.delayed(Duration.zero);
+
+      verifyNever(() => player.pause());
+
+      await controller.close();
+      await service.dispose();
     });
   });
 

@@ -72,6 +72,7 @@ class TrackListPage extends StatelessWidget {
                     ),
                   )
                 : ListView.builder(
+                    itemExtent: 72.0,
                     itemCount: tracks.length,
                     itemBuilder: (context, index) {
                       return TrackTile(track: tracks[index], queue: tracks);

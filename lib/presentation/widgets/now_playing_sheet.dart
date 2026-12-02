@@ -39,6 +39,12 @@ class NowPlayingSheet extends StatefulWidget {
 }
 
 class _NowPlayingSheetState extends State<NowPlayingSheet> {
+  /// The value being dragged, or null when the user is not dragging.
+  ///
+  /// Seeking on every pixel makes the audio stutter; the platform call is
+  /// made once, when the drag ends.
+  double? _dragValue;
+
   Color _colorFromTitle(String title) {
     final hash = title.hashCode.abs();
     final hue = (hash % 360).toDouble();
@@ -75,7 +81,13 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
     return BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
       buildWhen: (p, c) => _currentOf(p) != _currentOf(c),
       builder: (context, state) {
-        final bgTrack = _currentOf(state) ?? widget.initialTrack;
+        // Loading and Ready carry no track. Fall back to the bloc's current
+        // track, not the one captured when the sheet opened, so a rescan does
+        // not swap the artwork back to a stale track and cross-fade twice.
+        final bgTrack =
+            context.read<AudioPlayerBloc>().currentTrack ??
+                _currentOf(state) ??
+                widget.initialTrack;
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.78,
@@ -94,9 +106,17 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                   controller: scrollController,
                   padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
                   child: BlocBuilder<AudioPlayerBloc, AudioPlayerState>(
+                    // Rebuild only when the track, shuffle or repeat changes.
+                    // Position ticks are handled by their own stream builder.
+                    buildWhen: (previous, current) =>
+                        _currentOf(previous) != _currentOf(current) ||
+                        _isShuffleOn(previous) != _isShuffleOn(current) ||
+                        _repeatModeOf(previous) != _repeatModeOf(current),
                     builder: (context, state) {
                       final track =
-                          _currentOf(state) ?? widget.initialTrack;
+                          context.read<AudioPlayerBloc>().currentTrack ??
+                              _currentOf(state) ??
+                              widget.initialTrack;
                       final shuffleOn = _isShuffleOn(state);
                       final repeatMode = _repeatModeOf(state);
 
@@ -210,6 +230,9 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                 : 1.0;
             final posSec =
                 position.inMilliseconds.toDouble().clamp(0.0, maxSec);
+            final shownPosition = _dragValue != null
+                ? Duration(milliseconds: _dragValue!.round())
+                : position;
 
             return Column(
               children: [
@@ -218,11 +241,15 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                     trackHeight: 3,
                   ),
                   child: Slider(
-                    value: posSec,
+                    value: _dragValue ?? posSec,
                     max: maxSec,
                     onChanged: (value) {
-                      audioBloc.add(
-                          SeekToEvent(Duration(milliseconds: value.toInt())));
+                      setState(() => _dragValue = value);
+                    },
+                    onChangeEnd: (value) {
+                      audioBloc.add(SeekToEvent(
+                          Duration(milliseconds: value.round())));
+                      setState(() => _dragValue = null);
                     },
                   ),
                 ),
@@ -232,7 +259,7 @@ class _NowPlayingSheetState extends State<NowPlayingSheet> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        DurationUtils.format(position),
+                        DurationUtils.format(shownPosition),
                         style: Theme.of(context)
                             .textTheme
                             .bodySmall
