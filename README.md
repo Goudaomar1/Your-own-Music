@@ -297,7 +297,7 @@ If you already have Flutter 3.41.6 on your PATH, run the same `flutter` commands
 
 ## Testing and quality gates
 
-The repository contains 32 Dart test suites, including unit and widget tests for startup, data and repository logic, playback state, settings, playlists, and UI. The checked-in [LCOV snapshot](coverage/lcov.info) reports **100% line coverage: 1,789 of 1,789 measured lines across 31 Dart source files**. This is a recorded run, not a CI result. It does not measure branch coverage, native Android code, or how playback behaves on a real device.
+The repository contains 32 Dart test suites, including unit and widget tests for startup, data and repository logic, playback state, settings, playlists, and UI. A fresh run on Flutter 3.41.6 passed **271 tests** and measured **98.93% Dart line coverage** (1,847 of 1,867 lines across 31 files). The checked-in [LCOV snapshot](coverage/lcov.info) records a previous run with a different line count. Neither report measures branch coverage, native Android code, or playback on a real device. Static analysis reported seven import diagnostics (two warnings and five infos); the project does not yet have CI.
 
 Run the checks from the repository root:
 
