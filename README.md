@@ -1,10 +1,8 @@
-# Audio Player
+# Your Own Music
 
-**A local-first, offline music player for Android.** Scans the device media store, exposes the library as tracks, folders, albums, artists and user playlists, and drives playback through a single, rescan-safe audio pipeline built on `just_audio`.
+An offline Android music player built with Flutter. Browse music already on your device, build playlists, and control playback from the lock screen or headset. Rescanning the library leaves the current playback queue intact.
 
-> **Zero accounts. Zero analytics. Zero network permission.** Your music never leaves the device.
-
----
+**Start here:** [Run the app](#getting-started) · [How playback works](#playback-model) · [Tests and coverage](#testing-and-quality-gates) · [Permissions and privacy](#privacy-by-construction)
 
 ## Table of contents
 
@@ -33,7 +31,7 @@ Most players are streaming clients with a local cache. This one is the opposite:
 
 | Principle | Implementation |
 | --- | --- |
-| **Offline by construction** | No HTTP client, no analytics SDK, no `INTERNET` permission in the release manifest. |
+| **Offline by construction** | The app plays local files without an account or a streaming backend. |
 | **Playback survives rescans** | The playing queue is owned by the player, not by the browsable library. A refresh cannot stop or blank the player. |
 | **Single writer** | Only `AudioPlayerService` talks to `just_audio`. Everything else goes through `AudioRepository`. |
 | **Persist intent, not state** | Theme, sort, filters, playlists and the last playback position are hydrated; the player state itself is rebuilt. |
@@ -281,61 +279,37 @@ Dependency direction: `presentation → domain ← data`, with `services` reache
 
 ## Getting started
 
-### Prerequisites
+- Flutter **3.41.6**, pinned in [`.fvmrc`](.fvmrc).
+- Android SDK, JDK 17, and an Android device or emulator (API 24+).
+- Use a device with a few local audio files to try library scanning.
 
-- Flutter **3.41.6** (pinned by `.fvmrc`)
-- Android SDK with a device/emulator on API 24+
-- JDK 17
+With FVM installed:
 
-> The `flutter` on `PATH` may be an older SDK that cannot resolve this project. Use FVM or put the pinned SDK first.
-
-**PowerShell — pinned SDK on `PATH`:**
-
-```powershell
-$env:PATH = "C:\Users\omarmahmoud\fvm\versions\3.41.6\bin;$env:PATH"
-flutter --version
-```
-
-**Or via FVM** (the `.fvmrc` already pins 3.41.6):
-
-```powershell
+```sh
+fvm install
 fvm flutter pub get
 fvm flutter run
 ```
 
-### Common commands
-
-| Task | Command |
-| --- | --- |
-| Install dependencies | `flutter pub get` |
-| Run on device | `flutter run` |
-| Static analysis | `flutter analyze` |
-| Run all tests | `flutter test` |
-| Coverage report | `flutter test --coverage` → `dart run tool/coverage_report.dart --min 75` |
-| Release APK | `flutter build apk --release` |
-| Regenerate launcher icons | `dart run flutter_launcher_icons` |
+If you already have Flutter 3.41.6 on your PATH, run the same `flutter` commands without the `fvm` prefix. The Android build is for development; see [release notes](#build-and-release) before sharing an APK.
 
 ---
 
 ## Testing and quality gates
 
-- **32 test suites** covering entities, utilities, DI, data sources, repository, both blocs, the settings cubit, every page and every shared widget.
-- Every dependency is mocked with `mocktail` (`class MockX extends Mock implements X {}`).
-- `HydratedBloc` tests install a mock `HydratedStorage` in `setUp`.
-- Widget tests live beside their unit counterparts under `test/`.
-- A test is expected for every new behaviour, especially bug fixes.
-- Coverage is measured per file in `lib/` and enforced against a **75% line floor**:
+The repository contains 32 Dart test suites, including unit and widget tests for startup, data and repository logic, playback state, settings, playlists, and UI. The checked-in [LCOV snapshot](coverage/lcov.info) reports **100% line coverage: 1,789 of 1,789 measured lines across 31 Dart source files**. This is a recorded run, not a CI result. It does not measure branch coverage, native Android code, or how playback behaves on a real device.
 
-```powershell
-flutter test --coverage
-dart run tool/coverage_report.dart --min 75
+Run the checks from the repository root:
+
+```sh
+fvm flutter pub get
+fvm flutter analyze
+fvm flutter test --coverage
+fvm dart run tool/coverage_report.dart --min 75
+fvm dart run tool/uncovered_lines.dart
 ```
 
-For a line-level audit of what is still uncovered:
-
-```powershell
-dart run tool/uncovered_lines.dart
-```
+The coverage command above checks a **75% aggregate line-coverage floor** for the files in the report. It does not enforce 75% for every file. Before a release, also check permission denial, library refresh during playback, headset and lock-screen controls, and resumed playback on an Android device.
 
 ---
 
@@ -367,13 +341,11 @@ Production notes:
 
 ## Privacy by construction
 
-This is not a policy promise; it is enforced by the dependency graph and the manifest.
+The app plays on-device audio and does not require an account or use an app-operated audio upload service. Settings and playlists are stored as app data, and artwork is cached locally.
 
-- **No `INTERNET` permission** in `android/app/src/main/AndroidManifest.xml`.
-- **No HTTP client, analytics, crash reporter or ad SDK** in `pubspec.yaml` or `lib/`.
-- Media is read through the OS MediaStore; playback reads local file paths directly.
-- The only app-written data is hydrated JSON in the app documents directory and artwork JPEGs in the app support directory.
-- Permissions declared: `READ_MEDIA_AUDIO`, legacy `READ_EXTERNAL_STORAGE` (≤ API 32), legacy broad-storage fallback, and a `mediaPlayback` foreground service with wake lock for the notification.
+- The main Android manifest does not declare `INTERNET`. Flutter debug and profile manifests do for development tooling. Inspect the merged release manifest before making any claim about packaged permissions.
+- The app requests media access to read the local library. The current code can fall back to Android's **All files access**; that's broader than an audio player should need. Replace that fallback with scoped audio permissions and test denied and granted states before production distribution.
+- App metadata can be subject to Android backup settings. Local playback does not imply that every piece of app data is excluded from system backups.
 
 ---
 
@@ -390,7 +362,7 @@ A personal-use application, not a published product:
 
 - Release signing and the application id are still placeholders.
 - The in-app About screen shows `2.1.0` while `pubspec.yaml` declares `1.0.0+1`; keep them in sync when versioning.
-- No CI pipeline is checked in — quality is enforced by `flutter analyze`, the test suite and the coverage script.
+- No CI pipeline is checked in. Analysis, tests, and the coverage report are run locally.
 - No license is declared.
 
 ---
