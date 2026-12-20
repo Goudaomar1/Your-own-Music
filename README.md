@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Goudaomar1/Your-own-Music/releases">Releases</a>
+  <a href="https://github.com/Goudaomar1/Your-own-Music/releases/download/v1.0.1/Your-Own-Music-v1.0.1-android.apk"><strong>Download APK</strong></a>
+  · <a href="https://github.com/Goudaomar1/Your-own-Music/releases/tag/v1.0.1">Release notes</a>
   · <a href="#building-from-source">Build from source</a>
   · <a href="#privacy">Privacy</a>
 </p>
@@ -19,19 +20,13 @@
 Explore your music by album, artist, or folder, build playlists, and control playback from the lock screen. When you add new tracks, refresh the library without interrupting the song or changing what plays next.
 
 <p align="center">
-  <img src="docs/screenshots/tracks.jpg" width="210" alt="Track library with the mini player active">
-  <img src="docs/screenshots/now-playing.jpg" width="210" alt="Now Playing with cover art, a seek bar, and playback controls">
-  <img src="docs/screenshots/albums.jpg" width="210" alt="Album browser with a two-column artwork grid">
+  <img src="docs/screenshots/tracks.jpg" width="23%" alt="Track library with the mini player active">
+  <img src="docs/screenshots/now-playing.jpg" width="23%" alt="Now Playing with cover art, a seek bar, and playback controls">
+  <img src="docs/screenshots/albums.jpg" width="23%" alt="Album browser with a two-column artwork grid">
+  <img src="docs/screenshots/playlist.jpg" width="23%" alt="Playlist with five tracks and a Play all button">
 </p>
 
-<p align="center"><strong>Tracks &amp; mini player · Now Playing · Album browser</strong></p>
-
-<p align="center">
-  <img src="docs/screenshots/playlist.jpg" width="210" alt="Playlist detail with five tracks and a Play all button">
-  <img src="docs/screenshots/lock-screen.jpg" width="210" alt="Android lock screen with active media controls">
-</p>
-
-<p align="center"><strong>Local playlists · Android lock-screen controls</strong></p>
+<p align="center"><strong>Tracks &amp; mini player · Now Playing · Albums · Playlists</strong></p>
 
 ## What you can do
 
@@ -44,7 +39,7 @@ Explore your music by album, artist, or folder, build playlists, and control pla
 
 This build adds an explanation before Android asks for audio access and a way to recover from permission denial. It requests audio access on Android 13 and later, and legacy read access through Android 12. The build number is **2**, and Settings shows the version installed on the device.
 
-The [Releases page](https://github.com/Goudaomar1/Your-own-Music/releases) is where signed APKs and their SHA-256 checksums are published. While the release is pending, you can build from source below.
+Install the [signed Android APK](https://github.com/Goudaomar1/Your-own-Music/releases/download/v1.0.1/Your-Own-Music-v1.0.1-android.apk) on Android 7.0 or later. You can verify the download against [SHA256SUMS.txt](https://github.com/Goudaomar1/Your-own-Music/releases/download/v1.0.1/SHA256SUMS.txt).
 
 The new package ID, `io.github.goudaomar1.yourownmusic`, installs alongside older development builds. The two installs keep separate settings and playlists.
 
