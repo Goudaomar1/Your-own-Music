@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:audio_player_simple/domain/entities/audio_library_access.dart';
 import 'package:audio_player_simple/domain/entities/track.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_bloc.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_event.dart';
@@ -29,9 +30,12 @@ void main() {
     shuffleController = StreamController<bool>.broadcast();
 
     when(() => settings.state).thenReturn(const AppSettings());
+    when(() => repository.getLibraryAccess())
+        .thenAnswer((_) async => AudioLibraryAccess.granted);
     when(() => repository.scanLocalMusic()).thenAnswer((_) async => <Track>[]);
     when(() => repository.scanAlbums()).thenAnswer((_) async => <AlbumInfo>[]);
-    when(() => repository.scanArtists()).thenAnswer((_) async => <ArtistInfo>[]);
+    when(() => repository.scanArtists())
+        .thenAnswer((_) async => <ArtistInfo>[]);
     when(() => repository.playerStateStream)
         .thenAnswer((_) => playerStateController.stream);
     when(() => repository.currentIndexStream)
@@ -74,6 +78,34 @@ void main() {
   }
 
   group('initialize', () {
+    test('waits for an explicit request and ignores duplicate requests',
+        () async {
+      when(() => repository.getLibraryAccess())
+          .thenAnswer((_) async => AudioLibraryAccess.denied);
+      final permission = Completer<AudioLibraryAccess>();
+      when(() => repository.requestLibraryAccess())
+          .thenAnswer((_) => permission.future);
+
+      final denied =
+          bloc.stream.firstWhere((s) => s is AudioLibraryAccessRequired);
+      bloc.add(const InitializeAppEvent());
+      expect((await denied as AudioLibraryAccessRequired).access,
+          AudioLibraryAccess.denied);
+      verifyNever(() => repository.requestLibraryAccess());
+      verifyNever(() => repository.scanLocalMusic());
+
+      final ready = bloc.stream.firstWhere((s) => s is AudioPlayerReady);
+      bloc.add(const InitializeAppEvent.requestAccess());
+      bloc.add(const InitializeAppEvent.requestAccess());
+      bloc.add(const InitializeAppEvent.checkAccess());
+      await Future<void>.delayed(Duration.zero);
+      permission.complete(AudioLibraryAccess.granted);
+      await ready;
+
+      verify(() => repository.requestLibraryAccess()).called(1);
+      verify(() => repository.scanLocalMusic()).called(1);
+    });
+
     test('loads the library and emits Ready', () async {
       final tracks = [
         makeTrack(id: '1', path: '/music/a.mp3'),
@@ -95,7 +127,8 @@ void main() {
     });
 
     test('with a failing scan emits an error', () async {
-      when(() => repository.scanLocalMusic()).thenThrow(Exception('scan failed'));
+      when(() => repository.scanLocalMusic())
+          .thenThrow(Exception('scan failed'));
 
       bloc.add(const InitializeAppEvent());
       final state = await bloc.stream.firstWhere((s) => s is AudioPlayerError);
@@ -215,7 +248,8 @@ void main() {
       await initialize([track]);
 
       bloc.add(PlayTrackEvent(track));
-      final state = await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
+      final state =
+          await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
 
       expect((state as AudioPlayerPlaying).currentTrack?.id, '1');
       verify(() => repository.playTrack(track)).called(1);
@@ -380,7 +414,8 @@ void main() {
       await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
 
       bloc.add(const StopTrackEvent());
-      final state = await bloc.stream.firstWhere((s) => s is AudioPlayerStopped);
+      final state =
+          await bloc.stream.firstWhere((s) => s is AudioPlayerStopped);
 
       expect(state, isA<AudioPlayerStopped>());
       verify(() => repository.stop()).called(1);
@@ -473,7 +508,8 @@ void main() {
       playerStateController.add(
         PlayerState(true, ProcessingState.ready),
       );
-      final state = await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
+      final state =
+          await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
 
       expect((state as AudioPlayerPlaying).currentTrack?.id, '1');
     });
@@ -482,7 +518,8 @@ void main() {
   group('the short-clip filter', () {
     test('changes the library only and leaves the queue and playback alone',
         () async {
-      final short = makeTrack(id: 'short', duration: const Duration(seconds: 30));
+      final short =
+          makeTrack(id: 'short', duration: const Duration(seconds: 30));
       final long = makeTrack(id: 'long', path: '/music/long.mp3');
       await initialize([short, long]);
       bloc.add(PlayTrackEvent(long));
@@ -502,7 +539,8 @@ void main() {
     });
 
     test('keeps paused track visible after filter update', () async {
-      final short = makeTrack(id: 'short', duration: const Duration(seconds: 30));
+      final short =
+          makeTrack(id: 'short', duration: const Duration(seconds: 30));
       final long = makeTrack(id: 'long', path: '/music/long.mp3');
       await initialize([short, long]);
       bloc.add(PlayTrackEvent(long));
@@ -562,16 +600,19 @@ void main() {
 
       bloc.add(PlayTrackEvent(makeTrack(id: 'x', path: '/m/x.mp3')));
       final state = await bloc.stream.firstWhere((s) => s is AudioPlayerError);
-      expect((state as AudioPlayerError).message, contains('not in the library'));
+      expect(
+          (state as AudioPlayerError).message, contains('not in the library'));
     });
 
-    test('pause with no current track emits stopped and handles pause error', () async {
+    test('pause with no current track emits stopped and handles pause error',
+        () async {
       when(() => repository.pause()).thenThrow(Exception('pause'));
       bloc.add(const PauseTrackEvent());
       // final state = await bloc.stream.firstWhere((s) => s is AudioPlayerError || s is AudioPlayerStopped);
       // may emit stopped then error depending on timing; ensure error path exercised
       await Future<void>.delayed(const Duration(milliseconds: 30));
-      expect(bloc.state, anyOf(isA<AudioPlayerStopped>(), isA<AudioPlayerError>()));
+      expect(bloc.state,
+          anyOf(isA<AudioPlayerStopped>(), isA<AudioPlayerError>()));
     });
 
     test('resume and stop errors emit error states', () async {
@@ -590,7 +631,8 @@ void main() {
       await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
       when(() => repository.stop()).thenThrow(Exception('stop'));
       bloc.add(const StopTrackEvent());
-      final stoppedErr = await bloc.stream.firstWhere((s) => s is AudioPlayerError);
+      final stoppedErr =
+          await bloc.stream.firstWhere((s) => s is AudioPlayerError);
       expect((stoppedErr as AudioPlayerError).message, contains('stop'));
     });
 
@@ -617,7 +659,8 @@ void main() {
       expect(bloc.availableTracks, isNotEmpty);
     });
 
-    test('shuffle and loop errors are handled and playing branches emit', () async {
+    test('shuffle and loop errors are handled and playing branches emit',
+        () async {
       final track = makeTrack(id: '1');
       await initialize([track]);
       bloc.add(PlayTrackEvent(track));
@@ -649,7 +692,8 @@ void main() {
 
       final player = MockAudioPlayer();
       when(() => repository.audioPlayer).thenReturn(player);
-      when(() => player.playerState).thenReturn(PlayerState(true, ProcessingState.ready));
+      when(() => player.playerState)
+          .thenReturn(PlayerState(true, ProcessingState.ready));
 
       // same track as current -> early return branch (88)
       when(() => repository.currentTrack).thenReturn(track);
@@ -675,12 +719,14 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 40));
 
       bloc.add(PlayTrackEvent(b));
-      final state = await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
+      final state =
+          await bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
       expect((state as AudioPlayerPlaying).currentTrack?.id, '2');
       verify(() => repository.playTrack(b)).called(greaterThanOrEqualTo(1));
     });
 
-    test('player state changed handles stopped/completed and paused states', () async {
+    test('player state changed handles stopped/completed and paused states',
+        () async {
       final track = makeTrack(id: '1');
       await initialize([track]);
       bloc.add(PlayTrackEvent(track));

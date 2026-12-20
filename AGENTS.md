@@ -60,13 +60,10 @@ Layers only depend downwards: `presentation` → `domain` ← `data`, and
 - Never commit a keystore, `key.properties`, or any credential
 - No analytics, no network calls — nothing about the user's music leaves the
   device
-- Ask for `READ_MEDIA_AUDIO` only; `MANAGE_EXTERNAL_STORAGE` needs a reason
+- Ask for `READ_MEDIA_AUDIO` on API 33+ and legacy read access on API 24–32
 - Keep the storage permission request behind a short rationale screen
 
 ## Notes
 
-- This project is **not under version control yet**. There is no branch, commit
-  or PR convention to follow.
-- The app is personal-use only: the Android `applicationId` is still
-  `com.example.audio_player_simple` and release builds are signed with the
-  debug key.
+- The project is hosted on GitHub. Android release builds use
+  `io.github.goudaomar1.yourownmusic` and require a local release signing key.

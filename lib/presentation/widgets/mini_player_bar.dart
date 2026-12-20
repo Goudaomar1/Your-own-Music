@@ -17,8 +17,7 @@ class MiniPlayerBar extends StatelessWidget {
       // Loading/Ready cannot make the bar disappear. Only the play/pause flag
       // and the track identity matter here.
       buildWhen: (previous, current) =>
-          (previous is AudioPlayerPlaying) !=
-              (current is AudioPlayerPlaying) ||
+          (previous is AudioPlayerPlaying) != (current is AudioPlayerPlaying) ||
           _trackKeyOf(previous) != _trackKeyOf(current),
       builder: (context, state) {
         final bloc = context.read<AudioPlayerBloc>();
@@ -28,7 +27,8 @@ class MiniPlayerBar extends StatelessWidget {
         // While a rescan is in flight the state says Loading, but the player
         // may still be playing. Ask the player instead of flickering the icon.
         final isPlaying = state is AudioPlayerPlaying ||
-            (state is AudioPlayerLoading &&
+            ((state is AudioPlayerLoading ||
+                    state is AudioLibraryAccessRequired) &&
                 (bloc.repository.audioPlayer?.playing ?? false));
 
         return GestureDetector(

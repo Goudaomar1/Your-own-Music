@@ -7,7 +7,24 @@ abstract class AudioPlayerEvent {
 }
 
 class InitializeAppEvent extends AudioPlayerEvent {
-  const InitializeAppEvent();
+  final bool requestAccess;
+  final bool checkAccessOnly;
+
+  const InitializeAppEvent()
+      : requestAccess = false,
+        checkAccessOnly = false;
+
+  const InitializeAppEvent.requestAccess()
+      : requestAccess = true,
+        checkAccessOnly = false;
+
+  const InitializeAppEvent.checkAccess()
+      : requestAccess = false,
+        checkAccessOnly = true;
+}
+
+class OpenAudioLibrarySettingsEvent extends AudioPlayerEvent {
+  const OpenAudioLibrarySettingsEvent();
 }
 
 class PlayTrackEvent extends AudioPlayerEvent {

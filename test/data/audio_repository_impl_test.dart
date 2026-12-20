@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:audio_player_simple/data/repositories/audio_repository_impl.dart';
+import 'package:audio_player_simple/domain/entities/audio_library_access.dart';
 import 'package:audio_player_simple/domain/entities/track.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -83,6 +84,18 @@ void main() {
     await repository.seekToPrevious();
     verify(() => service.seekToNext()).called(1);
     verify(() => service.seekToPrevious()).called(1);
+  });
+
+  test('delegates library access and settings to the data source', () async {
+    when(() => dataSource.getLibraryAccess())
+        .thenAnswer((_) async => AudioLibraryAccess.denied);
+    when(() => dataSource.requestLibraryAccess())
+        .thenAnswer((_) async => AudioLibraryAccess.granted);
+    when(() => dataSource.openLibrarySettings()).thenAnswer((_) async => true);
+
+    expect(await repository.getLibraryAccess(), AudioLibraryAccess.denied);
+    expect(await repository.requestLibraryAccess(), AudioLibraryAccess.granted);
+    expect(await repository.openLibrarySettings(), isTrue);
   });
 
   test('scanLocalMusic returns the tracks from the data source', () async {

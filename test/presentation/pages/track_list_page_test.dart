@@ -1,4 +1,6 @@
+import 'package:audio_player_simple/domain/entities/audio_library_access.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_bloc.dart';
+import 'package:audio_player_simple/presentation/bloc/audio_player_event.dart';
 import 'package:audio_player_simple/presentation/bloc/settings_cubit.dart';
 import 'package:audio_player_simple/presentation/pages/track_list_page.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +50,26 @@ void main() {
     await settle(tester);
 
     expect(find.text('No tracks found'), findsOneWidget);
+  });
+
+  testWidgets('hides a previously opened list after audio access is revoked',
+      (tester) async {
+    final env = await initBloc(tracks: tracks);
+    addTearDown(env.bloc.close);
+    await tester.pumpWidget(wrap(
+      env.bloc,
+      TrackListPage(title: 'Music', subtitle: 'Album', tracks: tracks),
+    ));
+    await settle(tester);
+    expect(find.text('Zebra'), findsOneWidget);
+
+    when(() => env.repository.getLibraryAccess())
+        .thenAnswer((_) async => AudioLibraryAccess.denied);
+    env.bloc.add(const InitializeAppEvent.checkAccess());
+    await settle(tester);
+    expect(find.text('Zebra'), findsNothing);
+    expect(find.byTooltip('Play all'), findsNothing);
+    expect(find.text('Audio access is required'), findsOneWidget);
   });
 
   testWidgets('play all sets the queue and starts playing', (tester) async {

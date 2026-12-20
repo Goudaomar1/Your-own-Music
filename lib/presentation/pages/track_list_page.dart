@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../domain/entities/audio_library_access.dart';
 import '../../domain/entities/track.dart';
 import '../bloc/audio_player_bloc.dart';
 import '../bloc/audio_player_event.dart';
+import '../bloc/audio_player_state.dart';
 import '../widgets/mini_player_bar.dart';
 import '../widgets/track_tile.dart';
 
@@ -21,6 +23,23 @@ class TrackListPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return BlocSelector<AudioPlayerBloc, AudioPlayerState, bool>(
+      selector: (_) {
+        final access = context.read<AudioPlayerBloc>().libraryAccess;
+        return access == AudioLibraryAccess.denied ||
+            access == AudioLibraryAccess.permanentlyDenied;
+      },
+      builder: (context, needsAccess) => needsAccess
+          ? Scaffold(
+              appBar: AppBar(title: Text(title)),
+              bottomNavigationBar: const MiniPlayerBar(),
+              body: const Center(child: Text('Audio access is required')),
+            )
+          : _buildTrackList(context),
+    );
+  }
+
+  Widget _buildTrackList(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(

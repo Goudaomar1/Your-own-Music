@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../bloc/audio_player_bloc.dart';
 import '../bloc/audio_player_event.dart';
@@ -110,13 +111,37 @@ class SettingsPage extends StatelessWidget {
             title: Text('Audio Player'),
             subtitle: Text('A simple, beautiful local music player'),
           ),
-          const ListTile(
-            leading: Icon(Icons.info_outline),
-            title: Text('Version'),
-            subtitle: Text('2.1.0'),
-          ),
+          const _VersionTile(),
         ],
       ),
+    );
+  }
+}
+
+class _VersionTile extends StatefulWidget {
+  const _VersionTile();
+
+  @override
+  State<_VersionTile> createState() => _VersionTileState();
+}
+
+class _VersionTileState extends State<_VersionTile> {
+  late final Future<PackageInfo> _packageInfo = PackageInfo.fromPlatform();
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<PackageInfo>(
+      future: _packageInfo,
+      builder: (context, snapshot) {
+        final info = snapshot.data;
+        return ListTile(
+          leading: const Icon(Icons.info_outline),
+          title: const Text('Version'),
+          subtitle: info == null
+              ? null
+              : Text('${info.version} (${info.buildNumber})'),
+        );
+      },
     );
   }
 }

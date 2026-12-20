@@ -1,4 +1,5 @@
 import 'package:audio_player_simple/data/datasources/local_audio_datasource.dart';
+import 'package:audio_player_simple/domain/entities/audio_library_access.dart';
 import 'package:audio_player_simple/domain/entities/track.dart';
 import 'package:audio_player_simple/domain/repositories/audio_repository.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_bloc.dart';
@@ -44,6 +45,8 @@ MockAudioRepository makeRepository({
   LoopMode loopMode = LoopMode.off,
 }) {
   final repository = MockAudioRepository();
+  when(() => repository.getLibraryAccess())
+      .thenAnswer((_) async => AudioLibraryAccess.granted);
   when(() => repository.scanLocalMusic()).thenAnswer((_) async => tracks);
   when(() => repository.scanAlbums()).thenAnswer((_) async => albums);
   when(() => repository.scanArtists()).thenAnswer((_) async => artists);
@@ -90,7 +93,8 @@ MockSettingsCubit makeSettings([AppSettings settings = const AppSettings()]) {
 MockAudioPlayerBloc makeMockBloc([AudioPlayerState? state]) {
   final bloc = MockAudioPlayerBloc();
   when(() => bloc.state).thenReturn(state ?? const AudioPlayerInitial());
-  when(() => bloc.stream).thenAnswer((_) => const Stream<AudioPlayerState>.empty());
+  when(() => bloc.stream)
+      .thenAnswer((_) => const Stream<AudioPlayerState>.empty());
   return bloc;
 }
 

@@ -1,8 +1,9 @@
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:audio_player_simple/core/errors/audio_exceptions.dart';
 import 'package:audio_player_simple/core/utils/artwork_cache.dart';
 import 'package:audio_player_simple/data/datasources/local_audio_datasource.dart';
+import 'package:audio_player_simple/domain/entities/audio_library_access.dart';
 import 'package:audio_player_simple/domain/entities/track.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,23 +17,27 @@ class _TestableDataSource extends LocalAudioDataSourceImpl {
   _TestableDataSource({super.query});
 
   bool android = false;
-  final Map<Permission, bool> grants = {};
+  int sdkInt = 33;
+  final Map<Permission, PermissionStatus> statuses = {};
   final Map<Permission, PermissionStatus> requestResults = {};
-  bool throwOnGrantCheck = false;
-  bool throwOnRequest = false;
+  final checks = <Permission>[];
+  final requests = <Permission>[];
 
   @override
   bool get platformIsAndroid => android;
 
   @override
-  Future<bool> isGranted(Permission permission) async {
-    if (throwOnGrantCheck) throw Exception('grant check failed');
-    return grants[permission] ?? false;
+  Future<int> getAndroidSdkInt() async => sdkInt;
+
+  @override
+  Future<PermissionStatus> getPermissionStatus(Permission permission) async {
+    checks.add(permission);
+    return statuses[permission] ?? PermissionStatus.denied;
   }
 
   @override
   Future<PermissionStatus> request(Permission permission) async {
-    if (throwOnRequest) throw Exception('request failed');
+    requests.add(permission);
     return requestResults[permission] ?? PermissionStatus.denied;
   }
 }
@@ -235,13 +240,13 @@ void main() {
       expect(dataSource.getAllTracks(), throwsA(isA<Exception>()));
     });
 
-    test('returns empty when permissions are not granted', () async {
+    test('does not request access or query tracks while denied', () async {
       testable.android = true;
       await withSongs([song()]);
 
-      final tracks = await testable.getAllTracks();
-
-      expect(tracks, isEmpty);
+      await expectLater(
+          testable.getAllTracks(), throwsA(isA<AudioPermissionException>()));
+      expect(testable.requests, isEmpty);
       verifyNever(() => query.querySongs(
             sortType: any(named: 'sortType'),
             orderType: any(named: 'orderType'),
@@ -252,67 +257,55 @@ void main() {
   });
 
   group('permissions', () {
-    test('requestPermissions returns true when already granted on android', () async {
+    test('does not request access when it was already granted', () async {
       testable
         ..android = true
-        ..grants[Permission.audio] = true;
-      expect(await testable.requestPermissions(), isTrue);
+        ..statuses[Permission.audio] = PermissionStatus.granted;
+      expect(await testable.requestLibraryAccess(), AudioLibraryAccess.granted);
+      expect(testable.requests, isEmpty);
     });
 
-    test('requestPermissions checks storage/manage grants on android', () async {
+    test('API 32 checks and requests only legacy read access', () async {
       testable
         ..android = true
-        ..grants[Permission.storage] = true;
-      expect(await testable.requestPermissions(), isTrue);
-
-      testable.grants
-        ..clear()
-        ..[Permission.manageExternalStorage] = true;
-      expect(await testable.requestPermissions(), isTrue);
+        ..sdkInt = 32
+        ..requestResults[Permission.storage] = PermissionStatus.granted;
+      expect(await testable.requestLibraryAccess(), AudioLibraryAccess.granted);
+      expect(testable.checks, [Permission.storage]);
+      expect(testable.requests, [Permission.storage]);
     });
 
-    test('requestPermissions requests audio, storage, manage in order', () async {
+    test('API 33 checks and requests only audio access', () async {
       testable
         ..android = true
         ..requestResults[Permission.audio] = PermissionStatus.granted;
-      expect(await testable.requestPermissions(), isTrue);
-
-      testable.requestResults
-        ..clear()
-        ..[Permission.audio] = PermissionStatus.denied
-        ..[Permission.storage] = PermissionStatus.granted;
-      expect(await testable.requestPermissions(), isTrue);
-
-      testable.requestResults
-        ..clear()
-        ..[Permission.audio] = PermissionStatus.denied
-        ..[Permission.storage] = PermissionStatus.denied
-        ..[Permission.manageExternalStorage] = PermissionStatus.granted;
-      expect(await testable.requestPermissions(), isTrue);
+      expect(await testable.requestLibraryAccess(), AudioLibraryAccess.granted);
+      expect(testable.checks, [Permission.audio]);
+      expect(testable.requests, [Permission.audio]);
     });
 
-    test('requestPermissions returns false when all requests denied', () async {
-      testable
-        ..android = true
-        ..requestResults[Permission.audio] = PermissionStatus.denied
-        ..requestResults[Permission.storage] = PermissionStatus.denied
-        ..requestResults[Permission.manageExternalStorage] =
-            PermissionStatus.denied;
-      expect(await testable.requestPermissions(), isFalse);
+    test('a denied request does not fall back to broader permissions',
+        () async {
+      testable.android = true;
+      expect(await testable.requestLibraryAccess(), AudioLibraryAccess.denied);
+      expect(testable.requests, [Permission.audio]);
     });
 
-    test('requestPermissions returns false on request exception', () async {
+    test('reports permanent denial from a request', () async {
       testable
         ..android = true
-        ..throwOnRequest = true;
-      expect(await testable.requestPermissions(), isFalse);
+        ..requestResults[Permission.audio] = PermissionStatus.permanentlyDenied;
+      expect(await testable.requestLibraryAccess(),
+          AudioLibraryAccess.permanentlyDenied);
     });
 
-    test('check path returns false on grant-check exception', () async {
+    test('does not request again after permanent denial', () async {
       testable
         ..android = true
-        ..throwOnGrantCheck = true;
-      expect(await testable.requestPermissions(), isFalse);
+        ..statuses[Permission.audio] = PermissionStatus.permanentlyDenied;
+      expect(await testable.requestLibraryAccess(),
+          AudioLibraryAccess.permanentlyDenied);
+      expect(testable.requests, isEmpty);
     });
   });
 
@@ -323,14 +316,14 @@ void main() {
             orderType: any(named: 'orderType'),
             uriType: any(named: 'uriType'),
           )).thenAnswer((_) async => [
-                AlbumModel({
-                  '_id': 3,
-                  'album': 'Album',
-                  'artist': 'Artist',
-                  'artist_id': 4,
-                  'numsongs': 5,
-                }),
-              ]);
+            AlbumModel({
+              '_id': 3,
+              'album': 'Album',
+              'artist': 'Artist',
+              'artist_id': 4,
+              'numsongs': 5,
+            }),
+          ]);
 
       final albums = await dataSource.getAllAlbums();
 
@@ -347,14 +340,14 @@ void main() {
             orderType: any(named: 'orderType'),
             uriType: any(named: 'uriType'),
           )).thenAnswer((_) async => [
-                AlbumModel({
-                  '_id': 3,
-                  'album': '<unknown>',
-                  'artist': '<unknown>',
-                  'artist_id': 4,
-                  'numsongs': 5,
-                }),
-              ]);
+            AlbumModel({
+              '_id': 3,
+              'album': '<unknown>',
+              'artist': '<unknown>',
+              'artist_id': 4,
+              'numsongs': 5,
+            }),
+          ]);
 
       final album = (await dataSource.getAllAlbums()).single;
 
@@ -362,18 +355,20 @@ void main() {
       expect(album.artist, 'Unknown Artist');
     });
 
-    test('getAllAlbums returns empty when permission check fails on android', () async {
+    test('getAllAlbums does not query when audio access is denied', () async {
       testable.android = true;
-      expect(await testable.getAllAlbums(), isEmpty);
+      await expectLater(
+          testable.getAllAlbums(), throwsA(isA<AudioPermissionException>()));
+      verifyZeroInteractions(query);
     });
 
-    test('getAllAlbums returns empty when query throws', () async {
+    test('getAllAlbums surfaces a failed query', () async {
       when(() => query.queryAlbums(
             sortType: any(named: 'sortType'),
             orderType: any(named: 'orderType'),
             uriType: any(named: 'uriType'),
           )).thenThrow(Exception('boom'));
-      expect(await dataSource.getAllAlbums(), isEmpty);
+      await expectLater(dataSource.getAllAlbums(), throwsException);
     });
 
     test('getAllArtists maps the artist models', () async {
@@ -382,13 +377,13 @@ void main() {
             orderType: any(named: 'orderType'),
             uriType: any(named: 'uriType'),
           )).thenAnswer((_) async => [
-                ArtistModel({
-                  '_id': 8,
-                  'artist': 'Artist',
-                  'number_of_albums': 2,
-                  'number_of_tracks': 9,
-                }),
-              ]);
+            ArtistModel({
+              '_id': 8,
+              'artist': 'Artist',
+              'number_of_albums': 2,
+              'number_of_tracks': 9,
+            }),
+          ]);
 
       final artists = await dataSource.getAllArtists();
 
@@ -404,29 +399,31 @@ void main() {
             orderType: any(named: 'orderType'),
             uriType: any(named: 'uriType'),
           )).thenAnswer((_) async => [
-                ArtistModel({
-                  '_id': 8,
-                  'artist': '',
-                  'number_of_albums': 2,
-                  'number_of_tracks': 9,
-                }),
-              ]);
+            ArtistModel({
+              '_id': 8,
+              'artist': '',
+              'number_of_albums': 2,
+              'number_of_tracks': 9,
+            }),
+          ]);
 
       expect((await dataSource.getAllArtists()).single.name, 'Unknown Artist');
     });
 
-    test('getAllArtists returns empty when permission check fails on android', () async {
+    test('getAllArtists does not query when audio access is denied', () async {
       testable.android = true;
-      expect(await testable.getAllArtists(), isEmpty);
+      await expectLater(
+          testable.getAllArtists(), throwsA(isA<AudioPermissionException>()));
+      verifyZeroInteractions(query);
     });
 
-    test('getAllArtists returns empty when query throws', () async {
+    test('getAllArtists surfaces a failed query', () async {
       when(() => query.queryArtists(
             sortType: any(named: 'sortType'),
             orderType: any(named: 'orderType'),
             uriType: any(named: 'uriType'),
           )).thenThrow(Exception('boom'));
-      expect(await dataSource.getAllArtists(), isEmpty);
+      await expectLater(dataSource.getAllArtists(), throwsException);
     });
 
     test('getArtwork returns the bytes from the query', () async {
@@ -477,8 +474,9 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('base isGranted and request use permission_handler', () async {
-      expect(await dataSource.isGranted(Permission.audio), isTrue);
+    test('base status and request use permission_handler', () async {
+      expect(await dataSource.getPermissionStatus(Permission.audio),
+          PermissionStatus.granted);
       expect(
         await dataSource.request(Permission.audio),
         PermissionStatus.granted,
@@ -529,7 +527,8 @@ void main() {
           ));
     });
 
-    test('continues when artwork query throws or returns empty bytes', () async {
+    test('continues when artwork query throws or returns empty bytes',
+        () async {
       when(() => query.queryArtwork(
             601,
             any(),

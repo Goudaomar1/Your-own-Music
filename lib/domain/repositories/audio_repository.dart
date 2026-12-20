@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:just_audio/just_audio.dart';
 
+import '../entities/audio_library_access.dart';
 import '../entities/track.dart';
 
 abstract class AudioRepository {
@@ -24,6 +25,9 @@ abstract class AudioRepository {
   Future<void> seekToNext();
   Future<void> seekToPrevious();
 
+  Future<AudioLibraryAccess> getLibraryAccess();
+  Future<AudioLibraryAccess> requestLibraryAccess();
+  Future<bool> openLibrarySettings();
   Future<List<Track>> scanLocalMusic();
   Future<List<AlbumInfo>> scanAlbums();
   Future<List<ArtistInfo>> scanArtists();

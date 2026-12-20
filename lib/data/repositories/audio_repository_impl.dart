@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:just_audio/just_audio.dart';
 
+import '../../domain/entities/audio_library_access.dart';
 import '../../domain/entities/track.dart';
 import '../../domain/repositories/audio_repository.dart';
 import '../../services/audio_player_service.dart';
@@ -56,6 +57,17 @@ class AudioRepositoryImpl implements AudioRepository {
 
   @override
   Future<void> seekToPrevious() => audioPlayerService.seekToPrevious();
+
+  @override
+  Future<AudioLibraryAccess> getLibraryAccess() =>
+      localDataSource.getLibraryAccess();
+
+  @override
+  Future<AudioLibraryAccess> requestLibraryAccess() =>
+      localDataSource.requestLibraryAccess();
+
+  @override
+  Future<bool> openLibrarySettings() => localDataSource.openLibrarySettings();
 
   @override
   Future<List<Track>> scanLocalMusic() async {

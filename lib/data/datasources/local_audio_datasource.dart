@@ -1,17 +1,21 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../../domain/entities/track.dart';
+import '../../core/errors/audio_exceptions.dart';
 import '../../core/utils/artwork_cache.dart';
 import '../../core/utils/file_utils.dart';
+import '../../domain/entities/audio_library_access.dart';
+import '../../domain/entities/track.dart';
 
 abstract class LocalAudioDataSource {
   Future<List<Track>> getAllTracks();
-  Future<bool> requestPermissions();
+  Future<AudioLibraryAccess> getLibraryAccess();
+  Future<AudioLibraryAccess> requestLibraryAccess();
+  Future<bool> openLibrarySettings();
   Future<Uint8List?> getArtwork(int id);
   Future<void> cacheArtwork(List<Track> tracks);
   Future<List<AlbumInfo>> getAllAlbums();
@@ -19,7 +23,9 @@ abstract class LocalAudioDataSource {
 }
 
 class LocalAudioDataSourceImpl implements LocalAudioDataSource {
+  static const _deviceChannel = MethodChannel('audio_player/device');
   final OnAudioQuery _audioQuery;
+  int? _sdkInt;
 
   LocalAudioDataSourceImpl({OnAudioQuery? query})
       : _audioQuery = query ?? OnAudioQuery();
@@ -28,48 +34,60 @@ class LocalAudioDataSourceImpl implements LocalAudioDataSource {
   bool get platformIsAndroid => Platform.isAndroid;
 
   @visibleForTesting
-  Future<bool> isGranted(Permission permission) => permission.isGranted;
+  Future<int> getAndroidSdkInt() async {
+    final sdkInt = await _deviceChannel.invokeMethod<int>('androidSdkInt');
+    return sdkInt ?? (throw StateError('Android SDK version is unavailable'));
+  }
+
+  @visibleForTesting
+  Future<PermissionStatus> getPermissionStatus(Permission permission) =>
+      permission.status;
 
   @visibleForTesting
   Future<PermissionStatus> request(Permission permission) =>
       permission.request();
 
-  Future<bool> _checkPermissions() async {
-    try {
-      if (!platformIsAndroid) return true;
-      if (await isGranted(Permission.audio)) return true;
-      if (await isGranted(Permission.storage)) return true;
-      if (await isGranted(Permission.manageExternalStorage)) return true;
-      return false;
-    } catch (_) {
-      return false;
-    }
+  Future<Permission> _androidAudioPermission() async {
+    final sdkInt = _sdkInt ??= await getAndroidSdkInt();
+    return sdkInt >= 33 ? Permission.audio : Permission.storage;
+  }
+
+  AudioLibraryAccess _libraryAccess(PermissionStatus status) =>
+      switch (status) {
+        PermissionStatus.granted => AudioLibraryAccess.granted,
+        PermissionStatus.permanentlyDenied ||
+        PermissionStatus.restricted =>
+          AudioLibraryAccess.permanentlyDenied,
+        _ => AudioLibraryAccess.denied,
+      };
+
+  @override
+  Future<AudioLibraryAccess> getLibraryAccess() async {
+    if (!platformIsAndroid) return AudioLibraryAccess.granted;
+    return _libraryAccess(
+        await getPermissionStatus(await _androidAudioPermission()));
   }
 
   @override
-  Future<bool> requestPermissions() async {
-    try {
-      if (await _checkPermissions()) return true;
+  Future<AudioLibraryAccess> requestLibraryAccess() async {
+    final access = await getLibraryAccess();
+    if (access != AudioLibraryAccess.denied) return access;
+    return _libraryAccess(await request(await _androidAudioPermission()));
+  }
 
-      final audio = await request(Permission.audio);
-      if (audio.isGranted) return true;
+  @override
+  Future<bool> openLibrarySettings() => openAppSettings();
 
-      final storage = await request(Permission.storage);
-      if (storage.isGranted) return true;
-
-      final manage = await request(Permission.manageExternalStorage);
-      return manage.isGranted;
-    } catch (_) {
-      return false;
+  Future<void> _requireLibraryAccess() async {
+    if (await getLibraryAccess() != AudioLibraryAccess.granted) {
+      throw AudioPermissionException(
+          'Audio access is required to scan your library');
     }
   }
 
   @override
   Future<List<Track>> getAllTracks() async {
-    final tracks = <Track>[];
-    final granted = await requestPermissions();
-    if (!granted) return tracks;
-
+    await _requireLibraryAccess();
     final songs = await _audioQuery.querySongs(
       sortType: SongSortType.DATE_ADDED,
       orderType: OrderType.DESC_OR_GREATER,
@@ -77,6 +95,7 @@ class LocalAudioDataSourceImpl implements LocalAudioDataSource {
       ignoreCase: true,
     );
 
+    final tracks = <Track>[];
     final Set<String> seenPaths = {};
     for (final s in songs) {
       final durationMs = s.duration ?? 0;
@@ -166,45 +185,37 @@ class LocalAudioDataSourceImpl implements LocalAudioDataSource {
 
   @override
   Future<List<AlbumInfo>> getAllAlbums() async {
-    try {
-      if (!await _checkPermissions()) return [];
-      final albums = await _audioQuery.queryAlbums(
-        sortType: AlbumSortType.ALBUM,
-        orderType: OrderType.ASC_OR_SMALLER,
-        uriType: UriType.EXTERNAL,
-      );
-      return albums
-          .map((a) => AlbumInfo(
-                id: a.id,
-                name: _normalizeRequired(a.album, fallback: 'Unknown Album'),
-                artist: _cleanName(a.artist) ?? 'Unknown Artist',
-                numOfSongs: a.numOfSongs,
-              ))
-          .toList();
-    } catch (_) {
-      return [];
-    }
+    await _requireLibraryAccess();
+    final albums = await _audioQuery.queryAlbums(
+      sortType: AlbumSortType.ALBUM,
+      orderType: OrderType.ASC_OR_SMALLER,
+      uriType: UriType.EXTERNAL,
+    );
+    return albums
+        .map((a) => AlbumInfo(
+              id: a.id,
+              name: _normalizeRequired(a.album, fallback: 'Unknown Album'),
+              artist: _cleanName(a.artist) ?? 'Unknown Artist',
+              numOfSongs: a.numOfSongs,
+            ))
+        .toList();
   }
 
   @override
   Future<List<ArtistInfo>> getAllArtists() async {
-    try {
-      if (!await _checkPermissions()) return [];
-      final artists = await _audioQuery.queryArtists(
-        sortType: ArtistSortType.ARTIST,
-        orderType: OrderType.ASC_OR_SMALLER,
-        uriType: UriType.EXTERNAL,
-      );
-      return artists
-          .map((a) => ArtistInfo(
-                id: a.id,
-                name: _normalizeRequired(a.artist, fallback: 'Unknown Artist'),
-                numberOfTracks: a.numberOfTracks ?? 0,
-              ))
-          .toList();
-    } catch (_) {
-      return [];
-    }
+    await _requireLibraryAccess();
+    final artists = await _audioQuery.queryArtists(
+      sortType: ArtistSortType.ARTIST,
+      orderType: OrderType.ASC_OR_SMALLER,
+      uriType: UriType.EXTERNAL,
+    );
+    return artists
+        .map((a) => ArtistInfo(
+              id: a.id,
+              name: _normalizeRequired(a.artist, fallback: 'Unknown Artist'),
+              numberOfTracks: a.numberOfTracks ?? 0,
+            ))
+        .toList();
   }
 
   bool _isTempFile(String path) {

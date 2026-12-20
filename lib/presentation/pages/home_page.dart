@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../domain/entities/audio_library_access.dart';
 import '../../domain/entities/track.dart';
 import '../bloc/audio_player_bloc.dart';
 import '../bloc/audio_player_event.dart';
@@ -21,20 +22,35 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int _tabIndex = 0;
-  bool _initialized = false;
+  bool _permissionDeferred = false;
   List<Track> _tracks = const [];
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_initialized && mounted) {
-        _initialized = true;
+      if (mounted) {
         context.read<AudioPlayerBloc>().add(const InitializeAppEvent());
       }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      context
+          .read<AudioPlayerBloc>()
+          .add(const InitializeAppEvent.checkAccess());
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   @override
@@ -47,7 +63,11 @@ class _HomePageState extends State<HomePage> {
       body: BlocConsumer<AudioPlayerBloc, AudioPlayerState>(
         listener: (context, state) {
           if (state is AudioPlayerReady) _tracks = state.availableTracks;
-          if (state is AudioPlayerError && _tracks.isNotEmpty) {
+          if (state is AudioLibraryAccessRequired) _tracks = const [];
+          if (state is AudioPlayerError &&
+              (_tracks.isNotEmpty ||
+                  context.read<AudioPlayerBloc>().libraryAccess ==
+                      AudioLibraryAccess.permanentlyDenied)) {
             // The library is loaded, so the error view is not shown. Surface
             // playback failures instead of leaving a silent/failed player.
             final message = state.message;
@@ -61,6 +81,12 @@ class _HomePageState extends State<HomePage> {
           }
         },
         builder: (context, state) {
+          final bloc = context.read<AudioPlayerBloc>();
+          final access = bloc.libraryAccess;
+          if (access == AudioLibraryAccess.denied ||
+              access == AudioLibraryAccess.permanentlyDenied) {
+            return _buildAudioAccessView(bloc, access!);
+          }
           // Keep showing content whenever we already have it, even while a
           // refresh is in flight (state == Loading) or playback is active
           // (state == Playing/Paused). Only fall back to messages when there
@@ -102,6 +128,50 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _buildAudioAccessView(
+      AudioPlayerBloc bloc, AudioLibraryAccess access) {
+    final needsSettings = access == AudioLibraryAccess.permanentlyDenied;
+    final String message;
+    if (needsSettings) {
+      message = 'Allow audio access in Android settings to find your music.';
+    } else if (_permissionDeferred) {
+      message = 'Audio access is off. You can turn it on when you’re ready.';
+    } else {
+      message =
+          'Allow access to audio so the app can find and play music stored on this device.';
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.library_music_outlined, size: 40),
+            const SizedBox(height: 16),
+            Text(message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: needsSettings
+                  ? () => bloc.add(const OpenAudioLibrarySettingsEvent())
+                  : () {
+                      setState(() => _permissionDeferred = false);
+                      bloc.add(const InitializeAppEvent.requestAccess());
+                    },
+              child:
+                  Text(needsSettings ? 'Open Settings' : 'Allow audio access'),
+            ),
+            if (!needsSettings && !_permissionDeferred)
+              TextButton(
+                onPressed: () => setState(() => _permissionDeferred = true),
+                child: const Text('Not now'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildBottomBar(BuildContext context) {
     final theme = Theme.of(context);
     return Column(
@@ -116,21 +186,22 @@ class _HomePageState extends State<HomePage> {
             NavigationDestination(
               icon: Icon(Icons.library_music_outlined,
                   color: theme.colorScheme.onSurfaceVariant),
-              selectedIcon: Icon(Icons.library_music,
-                  color: theme.colorScheme.primary),
+              selectedIcon:
+                  Icon(Icons.library_music, color: theme.colorScheme.primary),
               label: 'Tracks',
             ),
             NavigationDestination(
               icon: Icon(Icons.folder_outlined,
                   color: theme.colorScheme.onSurfaceVariant),
-              selectedIcon: Icon(Icons.folder, color: theme.colorScheme.primary),
+              selectedIcon:
+                  Icon(Icons.folder, color: theme.colorScheme.primary),
               label: 'Folders',
             ),
             NavigationDestination(
               icon: Icon(Icons.queue_music_outlined,
                   color: theme.colorScheme.onSurfaceVariant),
-              selectedIcon: Icon(Icons.queue_music,
-                  color: theme.colorScheme.primary),
+              selectedIcon:
+                  Icon(Icons.queue_music, color: theme.colorScheme.primary),
               label: 'Playlists',
             ),
           ],
@@ -246,8 +317,7 @@ class _HomePageState extends State<HomePage> {
                 Navigator.pop(context);
                 Navigator.push(
                   context,
-                  MaterialPageRoute<void>(
-                      builder: (_) => const SettingsPage()),
+                  MaterialPageRoute<void>(builder: (_) => const SettingsPage()),
                 );
               },
             ),

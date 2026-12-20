@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:just_audio/just_audio.dart' show LoopMode;
 
+import '../../domain/entities/audio_library_access.dart';
 import '../../domain/entities/track.dart';
 
 abstract class AudioPlayerState {
@@ -67,4 +68,10 @@ class AudioPlayerStopped extends AudioPlayerState {
 class AudioPlayerError extends AudioPlayerState {
   final String message;
   const AudioPlayerError(this.message);
+}
+
+class AudioLibraryAccessRequired extends AudioPlayerState {
+  final AudioLibraryAccess access;
+
+  const AudioLibraryAccessRequired(this.access);
 }

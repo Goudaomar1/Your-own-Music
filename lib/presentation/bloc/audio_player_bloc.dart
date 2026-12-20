@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../domain/entities/audio_library_access.dart';
 import '../../domain/entities/track.dart';
 import '../../domain/repositories/audio_repository.dart';
 import 'audio_player_event.dart';
@@ -21,18 +22,24 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
 
   /// Everything the scanner found.
   List<Track> _allTracks = [];
+
   /// The library the user browses. Never changed by playback.
   List<Track> _library = [];
+
   /// The list that is playing right now.
   List<Track> _queue = [];
   List<AlbumInfo> _albums = [];
   List<ArtistInfo> _artists = [];
   Track? _currentTrack;
   bool _queueLoadedIntoService = false;
+  AudioLibraryAccess? _libraryAccess;
+  bool _refreshingLibrary = false;
+  bool _openingLibrarySettings = false;
 
   AudioPlayerBloc({required this.repository, required this.settings})
       : super(const AudioPlayerInitial()) {
     on<InitializeAppEvent>(_onInitializeApp);
+    on<OpenAudioLibrarySettingsEvent>(_onOpenLibrarySettings);
     on<PlayListEvent>(_onPlayList);
     on<PlayTrackEvent>(_onPlayTrack);
     on<PauseTrackEvent>(_onPauseTrack);
@@ -54,6 +61,7 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
   List<Track> get availableTracks => List.unmodifiable(_library);
   List<AlbumInfo> get albums => List.unmodifiable(_albums);
   List<ArtistInfo> get artists => List.unmodifiable(_artists);
+  AudioLibraryAccess? get libraryAccess => _libraryAccess;
 
   /// The track playback is on right now, independent of the current state.
   ///
@@ -134,16 +142,57 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
     final showShort = settings.state.showShortTracks;
     if (showShort) return tracks;
     return tracks
-        .where((t) =>
-            t.duration == null || t.duration!.inMilliseconds >= 60000)
+        .where((t) => t.duration == null || t.duration!.inMilliseconds >= 60000)
         .toList();
   }
 
-  bool _queueContains(Track track) =>
-      _queue.any((t) => _sameTrack(t, track));
+  bool _queueContains(Track track) => _queue.any((t) => _sameTrack(t, track));
 
   Future<void> _onInitializeApp(
       InitializeAppEvent event, Emitter<AudioPlayerState> emit) async {
+    if (_refreshingLibrary) return;
+    _refreshingLibrary = true;
+
+    try {
+      final previousAccess = _libraryAccess;
+      final access = _libraryAccess = event.requestAccess
+          ? await repository.requestLibraryAccess()
+          : await repository.getLibraryAccess();
+      if (event.checkAccessOnly && access == previousAccess) return;
+      if (access != AudioLibraryAccess.granted) {
+        _allTracks = [];
+        _library = [];
+        _albums = [];
+        _artists = [];
+        emit(AudioLibraryAccessRequired(access));
+        return;
+      }
+      await _scanLibrary(emit);
+    } catch (e) {
+      debugPrint('[AudioPlayerBloc] InitializeApp error: $e');
+      emit(AudioPlayerError(e.toString()));
+    } finally {
+      _refreshingLibrary = false;
+    }
+  }
+
+  Future<void> _onOpenLibrarySettings(OpenAudioLibrarySettingsEvent event,
+      Emitter<AudioPlayerState> emit) async {
+    if (_openingLibrarySettings) return;
+    _openingLibrarySettings = true;
+    try {
+      if (!await repository.openLibrarySettings()) {
+        emit(const AudioPlayerError('Could not open Android settings'));
+      }
+    } catch (e) {
+      debugPrint('[AudioPlayerBloc] Open settings error: $e');
+      emit(const AudioPlayerError('Could not open Android settings'));
+    } finally {
+      _openingLibrarySettings = false;
+    }
+  }
+
+  Future<void> _scanLibrary(Emitter<AudioPlayerState> emit) async {
     // A rescan must not stop playback, forget the current track, or reset
     // shuffle/repeat. Capture what the player is doing before the loading
     // state replaces the current one.
@@ -153,87 +202,82 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
     final previousQueue = List<Track>.from(_queue);
 
     emit(const AudioPlayerLoading());
-    try {
-      final tracks = await repository.scanLocalMusic();
-      final albumArtistResults = await Future.wait([
-        repository.scanAlbums(),
-        repository.scanArtists(),
-      ]);
-      _albums = albumArtistResults[0] as List<AlbumInfo>;
-      _artists = albumArtistResults[1] as List<ArtistInfo>;
+    final tracks = await repository.scanLocalMusic();
+    final albumArtistResults = await Future.wait([
+      repository.scanAlbums(),
+      repository.scanArtists(),
+    ]);
+    _albums = albumArtistResults[0] as List<AlbumInfo>;
+    _artists = albumArtistResults[1] as List<ArtistInfo>;
 
-      _allTracks = _dedupTracks(tracks);
-      _library = _applyShortTrackFilter(_allTracks);
+    _allTracks = _dedupTracks(tracks);
+    _library = _applyShortTrackFilter(_allTracks);
 
-      if (previousTrack != null) {
-        // Playback owns its queue. Keep the one already loaded in the player;
-        // the library is only what the user browses.
-        _currentTrack = previousTrack;
-        _queue = previousQueue;
-      } else {
-        _currentTrack = null;
-        _queue = List.of(_library);
-        _queueLoadedIntoService = false;
-      }
+    if (previousTrack != null) {
+      // Playback owns its queue. Keep the one already loaded in the player;
+      // the library is only what the user browses.
+      _currentTrack = previousTrack;
+      _queue = previousQueue;
+    } else {
+      _currentTrack = null;
+      _queue = List.of(_library);
+      _queueLoadedIntoService = false;
+    }
 
-      _ensurePlayerStateSubscription();
+    _ensurePlayerStateSubscription();
 
-      if (_library.isEmpty) {
-        debugPrint('[AudioPlayerBloc] No audio files found');
-        emit(const AudioPlayerReady([]));
-      } else {
-        emit(AudioPlayerReady(
-          _library,
-          albums: _albums,
-          artists: _artists,
-        ));
-      }
+    if (_library.isEmpty) {
+      debugPrint('[AudioPlayerBloc] No audio files found');
+      emit(const AudioPlayerReady([]));
+    } else {
+      emit(AudioPlayerReady(
+        _library,
+        albums: _albums,
+        artists: _artists,
+      ));
+    }
 
-      if (previousTrack != null) {
-        // The player is still alive: show the mini player again with the same
-        // track, shuffle and repeat settings.
-        emit(wasPlaying
-            ? AudioPlayerPlaying(
-                currentTrack: previousTrack,
-                isShuffleEnabled: repository.isShuffleEnabled,
-                loopMode: repository.loopMode,
-              )
-            : AudioPlayerPaused(
-                currentTrack: previousTrack,
-                isShuffleEnabled: repository.isShuffleEnabled,
-                loopMode: repository.loopMode,
-              ));
-        unawaited(repository.cacheArtwork(_allTracks));
-        return;
-      }
+    if (previousTrack != null) {
+      // The player is still alive: show the mini player again with the same
+      // track, shuffle and repeat settings.
+      emit(wasPlaying
+          ? AudioPlayerPlaying(
+              currentTrack: previousTrack,
+              isShuffleEnabled: repository.isShuffleEnabled,
+              loopMode: repository.loopMode,
+            )
+          : AudioPlayerPaused(
+              currentTrack: previousTrack,
+              isShuffleEnabled: repository.isShuffleEnabled,
+              loopMode: repository.loopMode,
+            ));
+      unawaited(repository.cacheArtwork(_allTracks));
+      return;
+    }
 
-      // Restore the last track on a fresh start, without starting playback.
-      final savedTrackId = settings.state.lastTrackId;
-      final savedPositionMs = settings.state.lastPositionMs;
-      if (savedTrackId != null && _library.isNotEmpty) {
-        final idx = _library.indexWhere((t) => t.id == savedTrackId);
-        if (idx >= 0) {
-          final track = _library[idx];
-          _currentTrack = track;
-          try {
-            await _loadQueueIntoService();
-            _ensurePlayerStateSubscription();
-            await repository.prepareTrack(
-              track,
-              Duration(milliseconds: savedPositionMs),
-            );
-            emit(AudioPlayerPaused(currentTrack: track));
-          } catch (e) {
-            debugPrint('[AudioPlayerBloc] Restore error: $e');
-          }
+    // Restore the last track on a fresh start, without starting playback.
+    final savedTrackId = settings.state.lastTrackId;
+    final savedPositionMs = settings.state.lastPositionMs;
+    if (savedTrackId != null && _library.isNotEmpty) {
+      final idx = _library.indexWhere((t) => t.id == savedTrackId);
+      if (idx >= 0) {
+        final track = _library[idx];
+        _currentTrack = track;
+        try {
+          await _loadQueueIntoService();
+          _ensurePlayerStateSubscription();
+          await repository.prepareTrack(
+            track,
+            Duration(milliseconds: savedPositionMs),
+          );
+          emit(AudioPlayerPaused(currentTrack: track));
+        } catch (e) {
+          debugPrint('[AudioPlayerBloc] Restore error: $e');
         }
       }
-
-      unawaited(repository.cacheArtwork(_allTracks));
-    } catch (e) {
-      debugPrint('[AudioPlayerBloc] InitializeApp error: $e');
-      emit(AudioPlayerError(e.toString()));
     }
+
+    unawaited(repository.cacheArtwork(_allTracks));
   }
 
   /// Replaces the playback queue and starts playing it.
@@ -274,8 +318,8 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
     }
   }
 
-  Future<void> _onUpdateShortTracksFilter(
-      UpdateShortTracksFilterEvent event, Emitter<AudioPlayerState> emit) async {
+  Future<void> _onUpdateShortTracksFilter(UpdateShortTracksFilterEvent event,
+      Emitter<AudioPlayerState> emit) async {
     if (_allTracks.isEmpty) return;
     // Filtering only changes what the user sees. The queue and the playback
     // are left alone, so the music keeps playing.
@@ -344,7 +388,8 @@ class AudioPlayerBloc extends Bloc<AudioPlayerEvent, AudioPlayerState> {
       (t) => _sameTrack(t, event.track),
     );
 
-    final isSameTrack = _currentTrack != null && _sameTrack(_currentTrack!, track);
+    final isSameTrack =
+        _currentTrack != null && _sameTrack(_currentTrack!, track);
     final isCurrentlyPlayingSame = cs is AudioPlayerPlaying && isSameTrack;
     final isCurrentlyPausedSame = cs is AudioPlayerPaused && isSameTrack;
 

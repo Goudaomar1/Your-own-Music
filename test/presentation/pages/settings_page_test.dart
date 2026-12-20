@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../helpers/test_helpers.dart';
 
@@ -74,5 +75,21 @@ void main() {
     await settle(tester);
 
     verify(() => env.repository.scanLocalMusic()).called(1);
+  });
+
+  testWidgets('displays the installed version and build number', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'Your Own Music',
+      packageName: 'io.github.goudaomar1.yourownmusic',
+      version: '1.0.1',
+      buildNumber: '2',
+      buildSignature: '',
+    );
+    final env = await initBloc(tracks: [makeTrack()]);
+    await tester.pumpWidget(wrap(env.bloc, makeSettings(), const SettingsPage()));
+    await tester.scrollUntilVisible(find.text('Version'), 200);
+    await tester.pumpAndSettle();
+
+    expect(find.text('1.0.1 (2)'), findsOneWidget);
   });
 }

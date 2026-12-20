@@ -7,7 +7,6 @@ import 'package:audio_player_simple/presentation/bloc/settings_cubit.dart';
 import 'package:audio_player_simple/services/audio_player_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
 import 'package:mocktail/mocktail.dart';
 

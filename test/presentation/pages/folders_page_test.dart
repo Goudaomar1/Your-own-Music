@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:audio_player_simple/presentation/bloc/audio_player_bloc.dart';
-import 'package:audio_player_simple/presentation/bloc/audio_player_event.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_state.dart';
 import 'package:audio_player_simple/presentation/bloc/settings_cubit.dart';
 import 'package:audio_player_simple/presentation/pages/folders_page.dart';

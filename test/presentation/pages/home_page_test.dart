@@ -1,3 +1,5 @@
+import 'package:audio_player_simple/domain/entities/audio_library_access.dart';
+import 'package:audio_player_simple/domain/entities/track.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_bloc.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_event.dart';
 import 'package:audio_player_simple/presentation/bloc/audio_player_state.dart';
@@ -61,6 +63,84 @@ void main() {
     await settle(tester);
 
     expect(find.text('No audio files found on this device'), findsOneWidget);
+  });
+
+  testWidgets('explains access before requesting and allows deferring',
+      (tester) async {
+    final repository = makeRepository();
+    final bloc = makeBloc(repository);
+    addTearDown(bloc.close);
+    when(() => repository.getLibraryAccess())
+        .thenAnswer((_) async => AudioLibraryAccess.denied);
+    when(() => repository.requestLibraryAccess())
+        .thenAnswer((_) async => AudioLibraryAccess.denied);
+
+    await tester.pumpWidget(wrap(bloc, const HomePage()));
+    await settle(tester);
+    expect(find.textContaining('find and play music'), findsOneWidget);
+    await tester.tap(find.text('Not now'));
+    await settle(tester);
+    expect(find.textContaining('Audio access is off'), findsOneWidget);
+    verifyNever(() => repository.requestLibraryAccess());
+
+    await tester.tap(find.text('Allow audio access'));
+    await settle(tester);
+    expect(find.text('Allow audio access'), findsOneWidget);
+    expect(find.text('No audio files found on this device'), findsNothing);
+    verify(() => repository.requestLibraryAccess()).called(1);
+    verifyNever(() => repository.scanLocalMusic());
+  });
+
+  testWidgets('rechecks access on return from settings and on revocation',
+      (tester) async {
+    final track = makeTrack(title: 'Zebra');
+    final repository = makeRepository(
+      tracks: [track],
+      albums: const [
+        AlbumInfo(id: 1, name: 'Album', artist: 'Artist', numOfSongs: 1),
+      ],
+      artists: const [ArtistInfo(id: 1, name: 'Artist', numberOfTracks: 1)],
+    );
+    final bloc = makeBloc(repository);
+    addTearDown(bloc.close);
+    var access = AudioLibraryAccess.permanentlyDenied;
+    when(() => repository.getLibraryAccess()).thenAnswer((_) async => access);
+    when(() => repository.openLibrarySettings()).thenAnswer((_) async => true);
+
+    await tester.pumpWidget(wrap(bloc, const HomePage()));
+    await settle(tester);
+    await tester.tap(find.text('Open Settings'));
+    await settle(tester);
+    verify(() => repository.openLibrarySettings()).called(1);
+    verifyNever(() => repository.scanLocalMusic());
+
+    Future<void> returnToApp() async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+    }
+
+    access = AudioLibraryAccess.granted;
+    await returnToApp();
+    expect(find.text('Zebra'), findsOneWidget);
+    expect(bloc.albums, isNotEmpty);
+    expect(bloc.artists, isNotEmpty);
+    await returnToApp();
+    verify(() => repository.scanLocalMusic()).called(1);
+
+    bloc.add(PlayTrackEvent(track));
+    await settle(tester);
+    access = AudioLibraryAccess.denied;
+    await returnToApp();
+    expect(find.text('Allow audio access'), findsOneWidget);
+    expect(bloc.availableTracks, isEmpty);
+    expect(bloc.albums, isEmpty);
+    expect(bloc.artists, isEmpty);
+    expect(bloc.currentTrack, track);
+    verify(() => repository.loadPlaylist([track])).called(1);
+    verifyNever(() => repository.stop());
+    verifyNever(() => repository.requestLibraryAccess());
+    verifyNever(() => repository.scanLocalMusic());
   });
 
   testWidgets('scan again on empty state triggers initialize', (tester) async {
@@ -168,7 +248,8 @@ void main() {
       ],
     );
 
-    await tester.pumpWidget(wrap(env.bloc, const HomePage(), settings: settings));
+    await tester
+        .pumpWidget(wrap(env.bloc, const HomePage(), settings: settings));
     await settle(tester);
     expect(find.text('Zulu'), findsOneWidget);
 
@@ -195,11 +276,13 @@ void main() {
     await tester.pumpWidget(wrap(env.bloc, const HomePage()));
     await settle(tester);
 
-    env.bloc.add(PlayTrackEvent(makeTrack(id: null, title: 'A', path: '/m/a.mp3')));
+    env.bloc
+        .add(PlayTrackEvent(makeTrack(id: null, title: 'A', path: '/m/a.mp3')));
     await env.bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
     await settle(tester);
 
-    env.bloc.add(PlayTrackEvent(makeTrack(id: null, title: 'B', path: '/m/b.mp3')));
+    env.bloc
+        .add(PlayTrackEvent(makeTrack(id: null, title: 'B', path: '/m/b.mp3')));
     await env.bloc.stream.firstWhere((s) => s is AudioPlayerPlaying);
     await settle(tester);
 
@@ -214,6 +297,4 @@ void main() {
     await env.bloc.stream.firstWhere((s) => s is AudioPlayerPaused);
     await settle(tester);
   });
-
-
 }

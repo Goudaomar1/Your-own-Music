@@ -1,5 +1,4 @@
 import 'package:audio_session/audio_session.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:hydrated_bloc/hydrated_bloc.dart';
@@ -22,7 +21,7 @@ void Function(Widget) appRunner = runApp;
 
 @visibleForTesting
 Future<void> initBackgroundAudio() => JustAudioBackground.init(
-      androidNotificationChannelId: 'com.example.audio_player_simple.audio',
+      androidNotificationChannelId: 'io.github.goudaomar1.yourownmusic.audio',
       androidNotificationChannelName: 'Audio playback',
       androidNotificationOngoing: true,
       preloadArtwork: true,
