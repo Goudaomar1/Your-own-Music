@@ -182,55 +182,107 @@ void main() {
   });
 
   group('interruptions', () {
-    test('pauses when an interruption begins', () async {
-      final session = MockAudioSession();
-      final controller = StreamController<AudioInterruptionEvent>.broadcast();
+    late MockAudioSession session;
+    late StreamController<AudioInterruptionEvent> controller;
+    late AudioPlayerService interruptionService;
+
+    setUp(() {
+      session = MockAudioSession();
+      controller = StreamController<AudioInterruptionEvent>.broadcast();
       when(() => session.interruptionEventStream)
           .thenAnswer((_) => controller.stream);
-      final service = AudioPlayerService(player: player, session: session);
-
-      controller.add(
-          AudioInterruptionEvent(true, AudioInterruptionType.pause));
-      await Future<void>.delayed(Duration.zero);
-
-      verify(() => player.pause()).called(1);
-
-      await controller.close();
-      await service.dispose();
+      interruptionService =
+          AudioPlayerService(player: player, session: session);
     });
 
-    test('does not pause when an interruption ends', () async {
-      final session = MockAudioSession();
-      final controller = StreamController<AudioInterruptionEvent>.broadcast();
-      when(() => session.interruptionEventStream)
-          .thenAnswer((_) => controller.stream);
-      final service = AudioPlayerService(player: player, session: session);
+    tearDown(() async {
+      await controller.close();
+      await interruptionService.dispose();
+    });
+
+    Future<void> flush() => Future<void>.delayed(Duration.zero);
+
+    test('pauses a playing player when a pause-type interruption begins',
+        () async {
+      when(() => player.playing).thenReturn(true);
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.pause));
+      await flush();
+
+      verify(() => player.pause()).called(1);
+    });
+
+    test('resumes when a pause-type interruption ends', () async {
+      when(() => player.playing).thenReturn(true);
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.pause));
+      await flush();
+      verify(() => player.pause()).called(1);
 
       controller.add(
           AudioInterruptionEvent(false, AudioInterruptionType.pause));
-      await Future<void>.delayed(Duration.zero);
+      await flush();
+
+      verify(() => player.play()).called(1);
+    });
+
+    test('resumes when an unknown-type interruption ends as a pause',
+        () async {
+      when(() => player.playing).thenReturn(true);
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.unknown));
+      await flush();
+      verify(() => player.pause()).called(1);
+
+      controller.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.pause));
+      await flush();
+
+      verify(() => player.play()).called(1);
+    });
+
+    test('does not pause or resume when the interruption began while '
+        'paused', () async {
+      when(() => player.playing).thenReturn(false);
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.pause));
+      await flush();
 
       verifyNever(() => player.pause());
 
-      await controller.close();
-      await service.dispose();
+      controller.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.pause));
+      await flush();
+
+      verifyNever(() => player.play());
+    });
+
+    test('does not resume when the interruption end is unknown', () async {
+      when(() => player.playing).thenReturn(true);
+      controller.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.unknown));
+      await flush();
+      verify(() => player.pause()).called(1);
+
+      controller.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.unknown));
+      await flush();
+
+      verifyNever(() => player.play());
     });
 
     test('does not pause for a duck', () async {
-      final session = MockAudioSession();
-      final controller = StreamController<AudioInterruptionEvent>.broadcast();
-      when(() => session.interruptionEventStream)
-          .thenAnswer((_) => controller.stream);
-      final service = AudioPlayerService(player: player, session: session);
-
       controller.add(
           AudioInterruptionEvent(true, AudioInterruptionType.duck));
-      await Future<void>.delayed(Duration.zero);
+      await flush();
 
       verifyNever(() => player.pause());
 
-      await controller.close();
-      await service.dispose();
+      controller.add(
+          AudioInterruptionEvent(false, AudioInterruptionType.duck));
+      await flush();
+
+      verifyNever(() => player.play());
     });
   });
 

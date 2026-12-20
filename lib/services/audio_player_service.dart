@@ -12,6 +12,7 @@ class AudioPlayerService {
   final AudioPlayer _player;
   final AudioSession? _session;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
+  bool _playInterrupted = false;
   List<Track> _currentQueue = [];
 
   AudioPlayerService({AudioPlayer? player, AudioSession? session})
@@ -25,14 +26,36 @@ class AudioPlayerService {
   /// just_audio handles interruptions too, but it may duck (lower the volume)
   /// instead of pausing depending on the device. Pausing explicitly matches
   /// what users expect from a music player.
+  ///
+  /// A pause-type interruption (a call, or another app taking audio focus,
+  /// e.g. a notification sound) pauses a playing player, and playback is
+  /// resumed automatically when the interruption ends. Duck interruptions
+  /// (e.g. navigation prompts) are left to the platform: they neither pause
+  /// nor resume.
   void _watchInterruptions() {
     final session = _session;
     if (session == null) return;
     _interruptionSub = session.interruptionEventStream.listen((event) {
-      // A duck (e.g. navigation voice) is allowed to keep playing quietly.
-      // Calls and other takeovers are reported as pause/unknown.
-      if (event.begin && event.type != AudioInterruptionType.duck) {
+      if (event.begin) {
+        if (event.type == AudioInterruptionType.duck) return;
+        // Only pause when something is actually playing; a player that is
+        // already paused stays paused and is not resumed when the
+        // interruption ends.
+        if (!_player.playing) return;
         unawaited(_player.pause());
+        _playInterrupted = true;
+      } else {
+        if (event.type == AudioInterruptionType.duck) return;
+        // An unknown end means the platform will not resume, so the flag
+        // is dropped without playing.
+        if (event.type != AudioInterruptionType.pause) {
+          _playInterrupted = false;
+          return;
+        }
+        if (_playInterrupted) {
+          _playInterrupted = false;
+          unawaited(_player.play());
+        }
       }
     });
   }
